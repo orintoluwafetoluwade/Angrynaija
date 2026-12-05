@@ -1,0 +1,44 @@
+name: Publish Angry Naija OTA update
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: angry-naija-ota-preview
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Check and publish Android OTA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check application
+        run: npm run typecheck
+
+      - name: Publish update to the preview channel
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN repository secret. Add an Expo access token in GitHub repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          npx --yes eas-cli@latest update --branch preview --platform android --message "GitHub main ${GITHUB_SHA}" --non-interactive
