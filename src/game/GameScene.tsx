@@ -12,7 +12,7 @@ import { COLORS, Level } from "../data/levels";
 type Props = {
   level: Level;
   paused: boolean;
-  onClear: () => void;
+  onClear: (stats: { shotsUsed: number; maxCombo: number; clearedTargets: number }) => void;
   onImpact: () => void;
 };
 
@@ -36,6 +36,8 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
   );
   const clearedRef = useRef<number[]>([]);
   const completeRef = useRef(false);
+  const shotsUsedRef = useRef(0);
+  const maxComboRef = useRef(0);
 
   useEffect(() => {
     setCharges(level.balls);
@@ -43,6 +45,8 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
     setIsComplete(false);
     clearedRef.current = [];
     completeRef.current = false;
+    shotsUsedRef.current = 0;
+    maxComboRef.current = 0;
     cameraX.setValue(0);
     shotProgress.setValue(0);
     pull.setValue({ x: 0, y: 0 });
@@ -74,6 +78,7 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
     const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
     if (!available.length) return;
     launching.current = true;
+    shotsUsedRef.current += 1;
     setCharges((value) => Math.max(0, value - 1));
     shotProgress.setValue(0);
     onImpact();
@@ -87,6 +92,7 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
       const batchSize = Math.max(1, Math.ceil(level.targets.length / Math.max(1, level.balls)));
       const selected = available.slice(0, batchSize);
       const nextCleared = [...clearedRef.current, ...selected];
+      maxComboRef.current = Math.max(maxComboRef.current, selected.length);
       clearedRef.current = nextCleared;
       setCleared(nextCleared);
       const animations = selected.map((index, order) =>
@@ -105,7 +111,7 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
         if (nextCleared.length >= level.targets.length && !completeRef.current) {
           completeRef.current = true;
           setIsComplete(true);
-          onClear();
+          onClear({ shotsUsed: shotsUsedRef.current, maxCombo: maxComboRef.current, clearedTargets: nextCleared.length });
         }
       });
     });
