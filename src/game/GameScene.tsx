@@ -28,6 +28,9 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
   const [cleared, setCleared] = useState<number[]>([]);
   const [isComplete, setIsComplete] = useState(false);
   const cameraX = useRef(new Animated.Value(0)).current;
+  const shotProgress = useRef(new Animated.Value(0)).current;
+  const pull = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const launching = useRef(false);
   const motions = useMemo<BlockMotion[]>(
     () => level.targets.map(() => ({ fall: new Animated.Value(0), sway: new Animated.Value(0) })),
     [level.id, level.targets.length]
@@ -42,6 +45,9 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
     clearedRef.current = [];
     completeRef.current = false;
     cameraX.setValue(0);
+    shotProgress.setValue(0);
+    pull.setValue({ x: 0, y: 0 });
+    launching.current = false;
     motions.forEach((motion) => {
       motion.fall.setValue(0);
       motion.sway.setValue(0);
@@ -64,46 +70,66 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
     [paused, cameraX]
   );
 
-  const triggerPulse = () => {
-    if (paused || isComplete || charges <= 0) return;
+  const launchCartoonShot = () => {
+    if (paused || isComplete || charges <= 0 || launching.current) return;
     const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
     if (!available.length) return;
-
-    const batchSize = Math.max(2, Math.ceil(level.targets.length / Math.max(1, level.balls)));
-    const selected = available.slice(0, batchSize);
-    const animations: Animated.CompositeAnimation[] = selected.map((index, order) =>
-      Animated.sequence([
-        Animated.delay(order * 75),
-        Animated.parallel([
-          Animated.timing(motions[index].fall, {
-            toValue: 1,
-            duration: 460,
-            useNativeDriver: true,
-          }),
-          Animated.timing(motions[index].sway, {
-            toValue: order % 2 === 0 ? 1 : -1,
-            duration: 460,
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    );
-
-    const nextCleared = [...clearedRef.current, ...selected];
-    clearedRef.current = nextCleared;
-    setCleared(nextCleared);
+    launching.current = true;
     setCharges((value) => Math.max(0, value - 1));
+    shotProgress.setValue(0);
     onImpact();
 
-    Animated.parallel(animations).start(({ finished }) => {
-      if (!finished || completeRef.current) return;
-      if (nextCleared.length >= level.targets.length) {
-        completeRef.current = true;
-        setIsComplete(true);
-        onClear();
-      }
+    Animated.timing(shotProgress, {
+      toValue: 1,
+      duration: 680,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) { launching.current = false; return; }
+      const batchSize = Math.max(1, Math.ceil(level.targets.length / Math.max(1, level.balls)));
+      const selected = available.slice(0, batchSize);
+      const nextCleared = [...clearedRef.current, ...selected];
+      clearedRef.current = nextCleared;
+      setCleared(nextCleared);
+      const animations = selected.map((index, order) =>
+        Animated.sequence([
+          Animated.delay(order * 85),
+          Animated.parallel([
+            Animated.timing(motions[index].fall, { toValue: 1, duration: 520, useNativeDriver: true }),
+            Animated.timing(motions[index].sway, { toValue: order % 2 === 0 ? 1 : -1, duration: 520, useNativeDriver: true }),
+          ]),
+        ])
+      );
+      onImpact();
+      Animated.parallel(animations).start(() => {
+        shotProgress.setValue(0);
+        launching.current = false;
+        if (nextCleared.length >= level.targets.length && !completeRef.current) {
+          completeRef.current = true;
+          setIsComplete(true);
+          onClear();
+        }
+      });
     });
   };
+
+  const launcherResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
+    onMoveShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
+    onPanResponderMove: (_event, gesture) => {
+      pull.setValue({
+        x: Math.max(-54, Math.min(8, gesture.dx)),
+        y: Math.max(-52, Math.min(22, gesture.dy)),
+      });
+    },
+    onPanResponderRelease: (_event, gesture) => {
+      const draggedBack = gesture.dx < -18 || gesture.dy > 16;
+      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 16, bounciness: 5 }).start();
+      if (draggedBack) launchCartoonShot();
+    },
+    onPanResponderTerminate: () => {
+      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
+    },
+  }), [paused, isComplete, charges, level.id]);
 
   const blockWidth = Math.max(76, Math.min(132, (width - 100) / 4));
 
@@ -159,7 +185,7 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
 
       <View style={styles.hud}>
         <View>
-          <Text style={styles.hudEyebrow}>ENERGY PULSES</Text>
+          <Text style={styles.hudEyebrow}>CATAPULT SHOTS</Text>
           <Text style={styles.hudValue}>{charges}</Text>
         </View>
         <View style={styles.progressTrack}>
@@ -169,21 +195,30 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
       </View>
 
       <View style={styles.controls}>
-        <Text style={styles.swipeHint}>SWIPE TO LOOK AROUND</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Trigger energy pulse"
-          disabled={paused || isComplete || charges <= 0}
-          onPress={triggerPulse}
-          style={({ pressed }) => [
-            styles.pulseButton,
-            (paused || isComplete || charges <= 0) && styles.disabledButton,
-            pressed && styles.pressedButton,
-          ]}
-        >
-          <Text style={styles.pulseIcon}>✦</Text>
-          <Text style={styles.pulseText}>{isComplete ? "CLEARED" : paused ? "PAUSED" : "TRIGGER PULSE"}</Text>
-        </Pressable>
+        <Text style={styles.swipeHint}>DRAG THE CATAPULT BAND BACK, THEN RELEASE</Text>
+        <View style={styles.launcherZone} {...launcherResponder.panHandlers}>
+          <View style={styles.catapultBase} />
+          <View style={styles.catapultArm} />
+          <View style={styles.catapultForkLeft} />
+          <View style={styles.catapultForkRight} />
+          <Animated.View style={[styles.catapultBand, { transform: [{ translateX: pull.x }, { translateY: pull.y }] }]} />
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.cartoonShot,
+              {
+                opacity: shotProgress.interpolate({ inputRange: [0, 0.06, 0.82, 1], outputRange: [0, 1, 1, 0] }),
+                transform: [
+                  { translateX: shotProgress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, width * 0.27, width * 0.62] }) },
+                  { translateY: shotProgress.interpolate({ inputRange: [0, 0.35, 0.72, 1], outputRange: [0, -112, -76, 20] }) },
+                  { scale: shotProgress.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0.5, 1, 0.7] }) },
+                ],
+              },
+            ]}
+          >
+            <Text style={styles.shotEmoji}>⚡</Text>
+          </Animated.View>
+        </View>
       </View>
       {paused && <View pointerEvents="none" style={styles.pauseShade}><Text style={styles.pauseText}>PAUSED</Text></View>}
       {isComplete && <View pointerEvents="none" style={styles.completeTag}><Text style={styles.completeText}>ALL ISSUES CLEARED!</Text></View>}
@@ -227,11 +262,14 @@ const styles = StyleSheet.create({
   progressText: { color: "#FFFFFF", fontSize: 9, fontWeight: "800" },
   controls: { position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center", gap: 5 },
   swipeHint: { color: "#173047", fontSize: 8, fontWeight: "900", letterSpacing: 1.5 },
-  pulseButton: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F1B642", paddingHorizontal: 26, paddingVertical: 11, borderRadius: 24, borderWidth: 2, borderColor: "#FFF0BD", elevation: 5 },
-  disabledButton: { opacity: 0.55 },
-  pressedButton: { transform: [{ scale: 0.97 }] },
-  pulseIcon: { color: "#182435", fontSize: 15, fontWeight: "900" },
-  pulseText: { color: "#182435", fontSize: 10, fontWeight: "900", letterSpacing: 1.2 },
+  launcherZone: { width: 170, height: 104, alignItems: "center", justifyContent: "flex-end" },
+  catapultBase: { position: "absolute", bottom: 0, width: 92, height: 16, borderRadius: 10, backgroundColor: "#79502F", borderWidth: 2, borderColor: "#B9864D" },
+  catapultArm: { position: "absolute", bottom: 12, width: 12, height: 78, borderRadius: 8, backgroundColor: "#98643A", transform: [{ rotate: "18deg" }] },
+  catapultForkLeft: { position: "absolute", bottom: 60, left: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "-24deg" }] },
+  catapultForkRight: { position: "absolute", bottom: 60, right: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "24deg" }] },
+  catapultBand: { position: "absolute", bottom: 61, width: 44, height: 5, borderRadius: 4, backgroundColor: "#4A3340", transform: [{ rotate: "-18deg" }] },
+  cartoonShot: { position: "absolute", left: 70, bottom: 58, width: 34, height: 34, borderRadius: 17, backgroundColor: "#F1B642", borderWidth: 3, borderColor: "#FFF0BD", alignItems: "center", justifyContent: "center" },
+  shotEmoji: { color: "#263447", fontSize: 17, fontWeight: "900" },
   pauseShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#0C172677", alignItems: "center", justifyContent: "center" },
   pauseText: { color: "#FFFFFF", fontSize: 32, fontWeight: "900", letterSpacing: 3 },
   completeTag: { position: "absolute", top: "42%", alignSelf: "center", backgroundColor: "#142538E8", borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
