@@ -6,7 +6,6 @@ type Props = {
   level: Level;
   paused: boolean;
   onClear: () => void;
-  onImpact: () => void;
 };
 
 const GameScene = function GameScene({ level, paused, onClear }: Props) {
