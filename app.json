@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Angry Naija",
+    "slug": "angry-naija",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "scheme": "angrynaija",
+    "android": {
+      "package": "com.thresherdevs.angrynaija",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
+      "permissions": []
+    },
+    "ios": {
+      "bundleIdentifier": "com.thresherdevs.angrynaija",
+      "supportsTablet": true
+    },
+    "plugins": [
+      "expo-gl"
+    ],
+    "extra": {
+      "game": {
+        "offlineFirst": true,
+        "levels": 10
+      }
+    }
+  }
+}
