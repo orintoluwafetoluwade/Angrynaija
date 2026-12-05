@@ -1,65 +1,241 @@
-import React from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { COLORS, Level } from "../data/levels";
 
 type Props = {
   level: Level;
   paused: boolean;
   onClear: () => void;
+  onImpact: () => void;
 };
 
-const GameScene = function GameScene({ level, paused, onClear }: Props) {
+type BlockMotion = {
+  fall: Animated.Value;
+  sway: Animated.Value;
+};
+
+const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props) {
+  const { width } = useWindowDimensions();
+  const [charges, setCharges] = useState(level.balls);
+  const [cleared, setCleared] = useState<number[]>([]);
+  const [isComplete, setIsComplete] = useState(false);
+  const cameraX = useRef(new Animated.Value(0)).current;
+  const motions = useMemo<BlockMotion[]>(
+    () => level.targets.map(() => ({ fall: new Animated.Value(0), sway: new Animated.Value(0) })),
+    [level.id, level.targets.length]
+  );
+  const clearedRef = useRef<number[]>([]);
+  const completeRef = useRef(false);
+
+  useEffect(() => {
+    setCharges(level.balls);
+    setCleared([]);
+    setIsComplete(false);
+    clearedRef.current = [];
+    completeRef.current = false;
+    cameraX.setValue(0);
+    motions.forEach((motion) => {
+      motion.fall.setValue(0);
+      motion.sway.setValue(0);
+    });
+  }, [level.id]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          !paused && Math.abs(gesture.dx) > 9 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderMove: (_event, gesture) => {
+          cameraX.setValue(Math.max(-42, Math.min(42, gesture.dx * 0.35)));
+        },
+        onPanResponderRelease: () => {
+          Animated.spring(cameraX, { toValue: 0, useNativeDriver: true, speed: 5, bounciness: 5 }).start();
+        },
+      }),
+    [paused, cameraX]
+  );
+
+  const triggerPulse = () => {
+    if (paused || isComplete || charges <= 0) return;
+    const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
+    if (!available.length) return;
+
+    const batchSize = Math.max(2, Math.ceil(level.targets.length / Math.max(1, level.balls)));
+    const selected = available.slice(0, batchSize);
+    const animations: Animated.CompositeAnimation[] = selected.map((index, order) =>
+      Animated.sequence([
+        Animated.delay(order * 75),
+        Animated.parallel([
+          Animated.timing(motions[index].fall, {
+            toValue: 1,
+            duration: 460,
+            useNativeDriver: true,
+          }),
+          Animated.timing(motions[index].sway, {
+            toValue: order % 2 === 0 ? 1 : -1,
+            duration: 460,
+            useNativeDriver: true,
+          }),
+        ]),
+      ])
+    );
+
+    const nextCleared = [...clearedRef.current, ...selected];
+    clearedRef.current = nextCleared;
+    setCleared(nextCleared);
+    setCharges((value) => Math.max(0, value - 1));
+    onImpact();
+
+    Animated.parallel(animations).start(({ finished }) => {
+      if (!finished || completeRef.current) return;
+      if (nextCleared.length >= level.targets.length) {
+        completeRef.current = true;
+        setIsComplete(true);
+        onClear();
+      }
+    });
+  };
+
+  const blockWidth = Math.max(76, Math.min(132, (width - 100) / 4));
 
   return (
-    <View style={[styles.root, { backgroundColor: level.sky }]}>
+    <View style={[styles.root, { backgroundColor: level.sky }]} {...panResponder.panHandlers}>
       <View style={styles.sun} />
-      <View style={styles.hills}>
-        <View style={[styles.hill, styles.hillOne]} />
-        <View style={[styles.hill, styles.hillTwo]} />
-        <View style={[styles.hill, styles.hillThree]} />
+      <View style={styles.cloudOne}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
+      <View style={styles.cloudTwo}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
+      <Animated.View style={[styles.landscape, { transform: [{ translateX: cameraX }] }]}>
+        <View style={styles.hills}>
+          <View style={[styles.hill, styles.hillOne]} />
+          <View style={[styles.hill, styles.hillTwo]} />
+          <View style={[styles.hill, styles.hillThree]} />
+        </View>
+        <View style={styles.ground}>
+          <View style={styles.grassLine} />
+        </View>
+        <View style={styles.structureArea}>
+          <View style={styles.structureHeader}>
+            <Text style={styles.structureEyebrow}>COMMUNITY CHALLENGE</Text>
+            <Text style={styles.structureTitle}>{level.title}</Text>
+            <Text style={styles.structureSubtitle}>{level.subtitle}</Text>
+          </View>
+          <View style={styles.blocks}>
+            {level.targets.map((target, index) => {
+              const motion = motions[index];
+              const rotate = motion.sway.interpolate({
+                inputRange: [-1, 1],
+                outputRange: ["-30deg", "30deg"],
+              });
+              const translateY = motion.fall.interpolate({ inputRange: [0, 1], outputRange: [0, 180] });
+              const translateX = motion.sway.interpolate({ inputRange: [-1, 1], outputRange: [-44, 44] });
+              const opacity = motion.fall.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] });
+              return (
+                <Animated.View
+                  key={level.id + "-" + index}
+                  style={[
+                    styles.block,
+                    { width: blockWidth, backgroundColor: COLORS[target.kind], opacity },
+                    { transform: [{ translateY }, { translateX }, { rotate }] },
+                  ]}
+                >
+                  <View style={styles.blockShine} />
+                  <Text style={styles.blockText}>{target.label}</Text>
+                </Animated.View>
+              );
+            })}
+          </View>
+        </View>
+        <View style={styles.decorPalmLeft}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
+        <View style={styles.decorPalmRight}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
+      </Animated.View>
+
+      <View style={styles.hud}>
+        <View>
+          <Text style={styles.hudEyebrow}>ENERGY PULSES</Text>
+          <Text style={styles.hudValue}>{charges}</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${(cleared.length / level.targets.length) * 100}%` }]} />
+        </View>
+        <Text style={styles.progressText}>{cleared.length}/{level.targets.length} cleared</Text>
       </View>
-      <View style={styles.ground} />
-      <View style={styles.content}>
-        <Text style={styles.eyebrow}>CHALLENGE OVERVIEW</Text>
-        <Text style={styles.title}>{level.title}</Text>
-        <Text style={styles.subtitle}>{level.subtitle}</Text>
-        <ScrollView contentContainerStyle={styles.blocks} showsVerticalScrollIndicator={false}>
-          {level.targets.map((target, index) => (
-            <View key={level.id + "-" + index} style={[styles.block, { backgroundColor: COLORS[target.kind] }]}>
-              <Text style={styles.blockText}>{target.label}</Text>
-            </View>
-          ))}
-        </ScrollView>
-        {paused ? (
-          <Text style={styles.paused}>CHALLENGE PAUSED</Text>
-        ) : (
-          <Text style={styles.note}>Review the issues in this challenge, then continue when ready.</Text>
-        )}
-        <Text onPress={onClear} accessibilityRole="button" style={styles.continue}>CONTINUE</Text>
+
+      <View style={styles.controls}>
+        <Text style={styles.swipeHint}>SWIPE TO LOOK AROUND</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Trigger energy pulse"
+          disabled={paused || isComplete || charges <= 0}
+          onPress={triggerPulse}
+          style={({ pressed }) => [
+            styles.pulseButton,
+            (paused || isComplete || charges <= 0) && styles.disabledButton,
+            pressed && styles.pressedButton,
+          ]}
+        >
+          <Text style={styles.pulseIcon}>✦</Text>
+          <Text style={styles.pulseText}>{isComplete ? "CLEARED" : paused ? "PAUSED" : "TRIGGER PULSE"}</Text>
+        </Pressable>
       </View>
+      {paused && <View pointerEvents="none" style={styles.pauseShade}><Text style={styles.pauseText}>PAUSED</Text></View>}
+      {isComplete && <View pointerEvents="none" style={styles.completeTag}><Text style={styles.completeText}>ALL ISSUES CLEARED!</Text></View>}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, overflow: "hidden", justifyContent: "center" },
-  sun: { position: "absolute", width: 130, height: 130, borderRadius: 65, backgroundColor: "#FFE6A6", opacity: 0.8, top: 18, right: 48 },
-  hills: { position: "absolute", left: 0, right: 0, bottom: 52, height: 100 },
-  hill: { position: "absolute", bottom: 0, width: 230, height: 90, borderTopLeftRadius: 140, borderTopRightRadius: 140, backgroundColor: "#6D9B78" },
-  hillOne: { left: -60 },
-  hillTwo: { left: "34%", height: 72, backgroundColor: "#80A77B" },
-  hillThree: { right: -80, height: 112, backgroundColor: "#65916F" },
-  ground: { position: "absolute", left: 0, right: 0, bottom: 0, height: 58, backgroundColor: "#D7B57B", borderTopWidth: 5, borderTopColor: "#5C965B" },
-  content: { alignSelf: "center", width: "90%", maxWidth: 760, maxHeight: "88%", backgroundColor: "#142538E8", borderRadius: 18, padding: 18, borderWidth: 1, borderColor: "#FFFFFF35" },
-  eyebrow: { color: "#F1B642", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
-  title: { color: "#F6F2E9", fontSize: 25, fontWeight: "900", marginTop: 4 },
-  subtitle: { color: "#C8D2DF", fontSize: 12, marginTop: 4, marginBottom: 12 },
-  blocks: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingBottom: 10 },
-  block: { minWidth: 105, minHeight: 42, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 10, justifyContent: "center", borderWidth: 1, borderColor: "#FFFFFF55" },
-  blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.4, textAlign: "center" },
-  note: { color: "#C8D2DF", fontSize: 10, marginTop: 4 },
-  paused: { color: "#F1B642", fontSize: 11, fontWeight: "900", marginTop: 4 },
-  continue: { alignSelf: "flex-start", overflow: "hidden", backgroundColor: "#F1B642", color: "#182435", fontSize: 11, fontWeight: "900", letterSpacing: 1, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 9, marginTop: 12 }
+  root: { flex: 1, overflow: "hidden" },
+  landscape: { flex: 1, overflow: "hidden" },
+  sun: { position: "absolute", width: 112, height: 112, borderRadius: 56, backgroundColor: "#FFE6A6", opacity: 0.9, top: 22, right: 58 },
+  cloudOne: { position: "absolute", top: 70, left: "18%", flexDirection: "row", alignItems: "center" },
+  cloudTwo: { position: "absolute", top: 118, right: "20%", flexDirection: "row", alignItems: "center", transform: [{ scale: 0.75 }] },
+  cloudPuff: { width: 48, height: 22, borderRadius: 18, backgroundColor: "#FFFFFFA8" },
+  cloudPuffSmall: { width: 28, height: 18, borderRadius: 15, backgroundColor: "#FFFFFFA8", marginLeft: -9, marginTop: -9 },
+  hills: { position: "absolute", left: 0, right: 0, bottom: 48, height: 116 },
+  hill: { position: "absolute", bottom: 0, width: 280, height: 94, borderTopLeftRadius: 150, borderTopRightRadius: 150, backgroundColor: "#6D9B78" },
+  hillOne: { left: -80 },
+  hillTwo: { left: "32%", height: 78, backgroundColor: "#80A77B" },
+  hillThree: { right: -95, height: 112, backgroundColor: "#65916F" },
+  ground: { position: "absolute", left: 0, right: 0, bottom: 0, height: 58, backgroundColor: "#D7B57B" },
+  grassLine: { height: 8, backgroundColor: "#5C965B", borderBottomWidth: 2, borderBottomColor: "#A6C878" },
+  structureArea: { flex: 1, justifyContent: "center", alignItems: "center", paddingTop: 44, paddingBottom: 65 },
+  structureHeader: { alignItems: "center", marginBottom: 14, paddingHorizontal: 20 },
+  structureEyebrow: { color: "#F1B642", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
+  structureTitle: { color: "#173047", fontSize: 26, fontWeight: "900", marginTop: 3 },
+  structureSubtitle: { color: "#29445B", fontSize: 11, marginTop: 3, textAlign: "center" },
+  blocks: { width: "88%", minHeight: 160, flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "flex-end", gap: 7, paddingBottom: 6 },
+  block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "hidden", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  blockShine: { position: "absolute", top: 0, left: 0, right: 0, height: 6, backgroundColor: "#FFFFFF38" },
+  blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.25, textAlign: "center" },
+  decorPalmLeft: { position: "absolute", bottom: 42, left: 28, alignItems: "center" },
+  decorPalmRight: { position: "absolute", bottom: 42, right: 30, alignItems: "center" },
+  palmTrunk: { width: 8, height: 55, borderRadius: 5, backgroundColor: "#805332", transform: [{ rotate: "-7deg" }] },
+  palmLeaves: { position: "absolute", top: -18, color: "#367D4D", fontSize: 34, fontWeight: "900" },
+  hud: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#142538D9", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
+  hudEyebrow: { color: "#F1B642", fontSize: 8, fontWeight: "900", letterSpacing: 1 },
+  hudValue: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", lineHeight: 23 },
+  progressTrack: { flex: 1, height: 7, borderRadius: 8, backgroundColor: "#FFFFFF35", overflow: "hidden" },
+  progressFill: { height: "100%", backgroundColor: "#F1B642", borderRadius: 8 },
+  progressText: { color: "#FFFFFF", fontSize: 9, fontWeight: "800" },
+  controls: { position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center", gap: 5 },
+  swipeHint: { color: "#173047", fontSize: 8, fontWeight: "900", letterSpacing: 1.5 },
+  pulseButton: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F1B642", paddingHorizontal: 26, paddingVertical: 11, borderRadius: 24, borderWidth: 2, borderColor: "#FFF0BD", elevation: 5 },
+  disabledButton: { opacity: 0.55 },
+  pressedButton: { transform: [{ scale: 0.97 }] },
+  pulseIcon: { color: "#182435", fontSize: 15, fontWeight: "900" },
+  pulseText: { color: "#182435", fontSize: 10, fontWeight: "900", letterSpacing: 1.2 },
+  pauseShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#0C172677", alignItems: "center", justifyContent: "center" },
+  pauseText: { color: "#FFFFFF", fontSize: 32, fontWeight: "900", letterSpacing: 3 },
+  completeTag: { position: "absolute", top: "42%", alignSelf: "center", backgroundColor: "#142538E8", borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
+  completeText: { color: "#F1B642", fontSize: 15, fontWeight: "900", letterSpacing: 1.2 },
 });
 
 export default GameScene;
