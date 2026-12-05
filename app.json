@@ -7,6 +7,15 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "scheme": "angrynaija",
+    "updates": {
+      "url": "https://u.expo.dev/3df114f0-bbb9-4cb4-9c39-f5e4df78afa8",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "android": {
       "package": "com.thresherdevs.angrynaija",
       "versionCode": 1,
@@ -16,7 +25,11 @@
     "ios": {
       "bundleIdentifier": "com.thresherdevs.angrynaija",
       "supportsTablet": true
-    },"extra": {
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3df114f0-bbb9-4cb4-9c39-f5e4df78afa8"
+      },
       "game": {
         "offlineFirst": true,
         "levels": 10
