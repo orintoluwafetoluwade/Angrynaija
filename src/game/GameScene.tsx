@@ -41,8 +41,8 @@ const GameScene = forwardRef<GameSceneHandle,Props>(function GameScene({level,pa
     const base=new THREE.Mesh(new THREE.BoxGeometry(1.7,.35,.7),wood);base.position.set(-5.1,.35,.2);scene.add(base);
     const band=new THREE.Mesh(new THREE.TorusGeometry(.44,.055,8,24,Math.PI),new THREE.MeshStandardMaterial({color:"#E5B94F",roughness:.4}));band.position.set(-5.1,2.55,.2);band.rotation.z=Math.PI;scene.add(band);
     // Tower layout uses actual box bodies and bevel-like layered geometry.
-    const pieces:Piece[]=[];const blocks=level.targets;const columns=Math.min(3,Math.ceil(blocks.length/2));const startX=4.3;let idx=0;
-    for(let row=0;idx<blocks.length;row++){const count=Math.min(columns,blocks.length-idx);for(let col=0;col<count;col++){const block=blocks[idx++];const w=1.65,h=.88,d=1.15;const x=startX+(col-(count-1)/2)*1.78;const y=.48+row*.94;
+    const pieces:Piece[]=[];const blocks=level.targets;const startX=6.15;let idx=0;let capacity=Math.ceil(Math.sqrt(blocks.length));let row=0;
+    while(idx<blocks.length){const count=Math.min(capacity,blocks.length-idx);for(let col=0;col<count;col++){const block=blocks[idx++];const w=1.65,h=.88,d=1.15;const x=startX+(col-(count-1)/2)*1.78;const y=.48+row*.94;
       const body=new CANNON.Body({mass:block.material==="steel"?3:1.35,material:blockMat,position:new CANNON.Vec3(x,y,0),shape:new CANNON.Box(new CANNON.Vec3(w/2,h/2,d/2))});body.linearDamping=.08;body.angularDamping=.12;world.addBody(body);
       const group=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:COLORS[block.kind],roughness:block.material==="steel"?.28:.78,metalness:block.material==="steel"?.65:.05});const box=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);group.add(box);
       const edge=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w,h,d)),new THREE.LineBasicMaterial({color:"#2B3038",transparent:true,opacity:.38}));group.add(edge);
