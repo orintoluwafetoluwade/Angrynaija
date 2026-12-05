@@ -16,11 +16,7 @@
     "ios": {
       "bundleIdentifier": "com.thresherdevs.angrynaija",
       "supportsTablet": true
-    },
-    "plugins": [
-      "expo-gl"
-    ],
-    "extra": {
+    },"extra": {
       "game": {
         "offlineFirst": true,
         "levels": 10
