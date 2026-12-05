@@ -1,17 +1,15 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import { COLORS, Level } from "../data/levels";
 
 type Props = {
   level: Level;
   paused: boolean;
-  onBalls: (n: number) => void;
   onClear: () => void;
   onImpact: () => void;
 };
 
-const GameScene = function GameScene({ level, paused, onBalls, onClear }: Props) {
-  useEffect(() => { onBalls(level.balls); }, [level.id, level.balls, onBalls]);
+const GameScene = function GameScene({ level, paused, onClear }: Props) {
 
   return (
     <View style={[styles.root, { backgroundColor: level.sky }]}>
