@@ -1,8 +1,7 @@
-import React, { forwardRef, useEffect, useImperativeHandle } from "react";
+import React, { useEffect } from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import { COLORS, Level } from "../data/levels";
 
-export type GameSceneHandle = { pull: (dx: number, dy: number) => void; camera: (dx: number, dy: number) => void; release: (dx: number, dy: number) => void; reset: () => void };
 type Props = {
   level: Level;
   paused: boolean;
@@ -11,8 +10,7 @@ type Props = {
   onImpact: () => void;
 };
 
-const GameScene = forwardRef<GameSceneHandle, Props>(function GameScene({ level, paused, onBalls, onClear }, ref) {
-  useImperativeHandle(ref, () => ({ pull: () => {}, camera: () => {}, release: () => {}, reset: () => {} }), []);
+const GameScene = function GameScene({ level, paused, onBalls, onClear }: Props) {
   useEffect(() => { onBalls(level.balls); }, [level.id, level.balls, onBalls]);
 
   return (
@@ -44,7 +42,7 @@ const GameScene = forwardRef<GameSceneHandle, Props>(function GameScene({ level,
       </View>
     </View>
   );
-});
+};
 
 const styles = StyleSheet.create({
   root: { flex: 1, overflow: "hidden", justifyContent: "center" },
