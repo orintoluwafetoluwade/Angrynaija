@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Check and publish Android OTA
+    name: Validate and publish Android OTA
     runs-on: ubuntu-latest
     steps:
       - name: Check out main
@@ -25,13 +25,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
+      # The repository intentionally has no committed lockfile yet.
+      # Do not enable setup-node's npm cache until one is committed.
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
       - name: Type-check application
         run: npm run typecheck
+
+      - name: Verify Android JavaScript bundle
+        run: npx expo export --platform android --output-dir dist
 
       - name: Publish update to the preview channel
         env:
