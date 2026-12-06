@@ -134,7 +134,15 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     },
   }), [paused, isComplete, charges, level.id]);
 
-  const blockWidth = Math.max(76, Math.min(132, (width - 100) / 4));
+  const blockWidth = Math.max(68, Math.min(118, (width - 150) / 4));
+  const targetRows = useMemo(() => {
+    let offset = 0;
+    return level.layout.map((count) => {
+      const row = level.targets.slice(offset, offset + count).map((target, index) => ({ target, index: offset + index }));
+      offset += count;
+      return row;
+    });
+  }, [level.id]);
 
   return (
     <View style={[styles.root, { backgroundColor: level.sky }]} {...panResponder.panHandlers}>
@@ -157,29 +165,33 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
             <Text style={styles.structureSubtitle}>{level.subtitle}</Text>
           </View>
           <View style={styles.blocks}>
-            {level.targets.map((target, index) => {
-              const motion = motions[index];
-              const rotate = motion.sway.interpolate({
-                inputRange: [-1, 1],
-                outputRange: ["-30deg", "30deg"],
-              });
-              const translateY = motion.fall.interpolate({ inputRange: [0, 1], outputRange: [0, 180] });
-              const translateX = motion.sway.interpolate({ inputRange: [-1, 1], outputRange: [-44, 44] });
-              const opacity = motion.fall.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] });
-              return (
-                <Animated.View
-                  key={level.id + "-" + index}
-                  style={[
-                    styles.block,
-                    { width: blockWidth, backgroundColor: COLORS[target.kind], opacity },
-                    { transform: [{ translateY }, { translateX }, { rotate }] },
-                  ]}
-                >
-                  <View style={styles.blockShine} />
-                  <Text style={styles.blockText}>{target.label}</Text>
-                </Animated.View>
-              );
-            })}
+            {targetRows.map((row, rowIndex) => (
+              <View key={level.id + "-row-" + rowIndex} style={styles.blockRow}>
+                {row.map(({ target, index }) => {
+                  const motion = motions[index];
+                  const rotate = motion.sway.interpolate({
+                    inputRange: [-1, 1],
+                    outputRange: ["-30deg", "30deg"],
+                  });
+                  const translateY = motion.fall.interpolate({ inputRange: [0, 1], outputRange: [0, 180] });
+                  const translateX = motion.sway.interpolate({ inputRange: [-1, 1], outputRange: [-44, 44] });
+                  const opacity = motion.fall.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] });
+                  return (
+                    <Animated.View
+                      key={level.id + "-" + index}
+                      style={[
+                        styles.block,
+                        { width: blockWidth, backgroundColor: COLORS[target.kind], opacity },
+                        { transform: [{ translateY }, { translateX }, { rotate }] },
+                      ]}
+                    >
+                      <View style={styles.blockShine} />
+                      <Text style={styles.blockText}>{target.label}</Text>
+                    </Animated.View>
+                  );
+                })}
+              </View>
+            ))}
           </View>
         </View>
         <View style={styles.decorPalmLeft}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
@@ -249,7 +261,8 @@ const styles = StyleSheet.create({
   structureEyebrow: { color: "#F1B642", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
   structureTitle: { color: "#173047", fontSize: 26, fontWeight: "900", marginTop: 3 },
   structureSubtitle: { color: "#29445B", fontSize: 11, marginTop: 3, textAlign: "center" },
-  blocks: { width: "88%", minHeight: 160, flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "flex-end", gap: 7, paddingBottom: 6 },
+  blocks: { width: "92%", justifyContent: "flex-end", alignItems: "center", gap: 5, paddingBottom: 6 },
+  blockRow: { width: "100%", flexDirection: "row", justifyContent: "center", alignItems: "flex-end", gap: 7 },
   block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "hidden", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
   blockShine: { position: "absolute", top: 0, left: 0, right: 0, height: 6, backgroundColor: "#FFFFFF38" },
   blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.25, textAlign: "center" },
