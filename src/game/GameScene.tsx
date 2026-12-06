@@ -75,7 +75,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     if (selected.cleared || selected.activated || pausedRef.current || completeRef.current) return;
     selected.activated = true;
     const origin = selected.body.position;
-    const pushDirection = origin.x >= 0 ? -1 : 1;
+    const pushDirection = origin.x >= 0 ? 1 : -1;
     selected.body.wakeUp();
     selected.body.applyImpulse(new CANNON.Vec3(pushDirection * 7.5, 5.2, 0.75), selected.body.position);
     selected.body.angularVelocity.set(0, 0, pushDirection * 3.4);
