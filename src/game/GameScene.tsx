@@ -1,12 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  PanResponder,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { StyleSheet, Text, View, PanResponder, useWindowDimensions } from "react-native";
+import { GLView } from "expo-gl";
+import { Renderer } from "expo-three";
+import * as THREE from "three";
+import * as CANNON from "cannon-es";
 import { COLORS, Level } from "../data/levels";
 
 type Props = {
@@ -17,250 +14,318 @@ type Props = {
   onImpact: () => void;
 };
 
-type BlockMotion = {
-  fall: Animated.Value;
-  sway: Animated.Value;
-};
-
 const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact }: Props) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [charges, setCharges] = useState(level.balls);
-  const [cleared, setCleared] = useState<number[]>([]);
+  const [clearedCount, setClearedCount] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
-  const cameraX = useRef(new Animated.Value(0)).current;
-  const shotProgress = useRef(new Animated.Value(0)).current;
-  const pull = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
-  const launching = useRef(false);
-  const motions = useMemo<BlockMotion[]>(
-    () => level.targets.map(() => ({ fall: new Animated.Value(0), sway: new Animated.Value(0) })),
-    [level.id, level.targets.length]
-  );
-  const clearedRef = useRef<number[]>([]);
+  const glRef = useRef<any>(null);
+  const sceneRef = useRef<{
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    renderer: Renderer;
+    world: CANNON.World;
+    boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean }[];
+    projectile: { mesh: THREE.Mesh; body: CANNON.Body } | null;
+    trajectory: THREE.Line;
+    character: THREE.Group;
+    catapult: THREE.Group;
+    pullAmount: number;
+    azimuth: number;
+    elevation: number;
+    launching: boolean;
+  } | null>(null);
+  const chargesRef = useRef(level.balls);
+  const clearedRef = useRef(0);
   const completeRef = useRef(false);
+  const pausedRef = useRef(paused);
+
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
+  useEffect(() => { chargesRef.current = charges; }, [charges]);
 
   useEffect(() => {
     setCharges(level.balls);
-    setCleared([]);
+    setClearedCount(0);
     setIsComplete(false);
-    clearedRef.current = [];
+    chargesRef.current = level.balls;
+    clearedRef.current = 0;
     completeRef.current = false;
-    cameraX.setValue(0);
-    shotProgress.setValue(0);
-    pull.setValue({ x: 0, y: 0 });
-    launching.current = false;
-    motions.forEach((motion) => {
-      motion.fall.setValue(0);
-      motion.sway.setValue(0);
-    });
   }, [level.id]);
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: () => false,
-        onPanResponderMove: (_event, gesture) => {
-          cameraX.setValue(Math.max(-42, Math.min(42, gesture.dx * 0.35)));
-        },
-        onPanResponderRelease: () => {
-          Animated.spring(cameraX, { toValue: 0, useNativeDriver: true, speed: 5, bounciness: 5 }).start();
-        },
-      }),
-    [paused, cameraX]
-  );
+  const cameraPan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderMove: (_e, g) => {
+      if (!sceneRef.current) return;
+      sceneRef.current.azimuth -= g.dx * 0.005;
+      sceneRef.current.elevation = Math.max(-0.4, Math.min(1.2, sceneRef.current.elevation - g.dy * 0.005));
+    },
+  }), []);
 
-  const launchCartoonShot = (dragX: number, dragY: number) => {
-    if (paused || isComplete || charges <= 0 || launching.current) return;
-    const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
-    if (!available.length) return;
-    launching.current = true;
-    const shotsAfterThis = charges - 1;
-    setCharges((value) => Math.max(0, value - 1));
-    shotProgress.setValue(0);
-    onImpact();
+  const launcherPan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => !pausedRef.current && !completeRef.current && chargesRef.current > 0,
+    onMoveShouldSetPanResponder: () => !pausedRef.current && !completeRef.current && chargesRef.current > 0,
+    onPanResponderMove: (_e, g) => {
+      if (!sceneRef.current) return;
+      const pull = Math.min(1.2, Math.max(0, -g.dy / 180 + Math.abs(g.dx) / 220));
+      sceneRef.current.pullAmount = pull;
+      updateTrajectory(sceneRef.current, pull, g.dx);
+      updateCharacterPull(sceneRef.current, pull);
+    },
+    onPanResponderRelease: (_e, g) => {
+      if (!sceneRef.current || pausedRef.current || completeRef.current || chargesRef.current <= 0) return;
+      const pull = sceneRef.current.pullAmount;
+      if (pull > 0.15) {
+        launchProjectile(sceneRef.current, pull, g.dx);
+        setCharges(c => Math.max(0, c - 1));
+        onImpact();
+      }
+      sceneRef.current.pullAmount = 0;
+      updateTrajectory(sceneRef.current, 0, 0);
+      updateCharacterPull(sceneRef.current, 0);
+    },
+  }), []);
 
-    Animated.timing(shotProgress, {
-      toValue: 1,
-      duration: 680,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (!finished) { launching.current = false; return; }
-      // Aim vertically at a row and horizontally across that row. A stronger
-      // pull creates a wider cartoon impact combo, but every hit is still
-      // resolved against the remaining blocks in the chosen area.
-      const pullStrength = Math.abs(dragX);
-      const batchSize = pullStrength >= 42 ? 3 : pullStrength >= 28 ? 2 : 1;
-      const rowCount = Math.max(1, level.layout.length);
-      const aimedY = Math.max(-52, Math.min(22, dragY));
-      const aimedRow = Math.round(((22 - aimedY) / 74) * (rowCount - 1));
-      const rowSizes = level.layout;
-      const rowSize = rowSizes[aimedRow] ?? 1;
-      const aimedColumn = Math.round(
-        Math.max(0, Math.min(1, (Math.abs(dragX) - 18) / 36)) * Math.max(0, rowSize - 1)
+  function updateTrajectory(state: NonNullable<typeof sceneRef.current>, pull: number, dx: number) {
+    if (!state.trajectory) return;
+    const points: THREE.Vector3[] = [];
+    const start = new THREE.Vector3(-6, 2.2, 0);
+    const power = 8 + pull * 18;
+    const angle = Math.PI / 4 + pull * 0.3;
+    const dirX = Math.cos(angle) * power;
+    const dirY = Math.sin(angle) * power;
+    const dirZ = (dx / 200) * power * 0.4;
+    for (let t = 0; t < 2.5; t += 0.08) {
+      const x = start.x + dirX * t;
+      const y = start.y + dirY * t - 0.5 * 9.82 * t * t;
+      const z = start.z + dirZ * t;
+      if (y < 0.2) break;
+      points.push(new THREE.Vector3(x, y, z));
+    }
+    if (points.length > 1) {
+      const geom = new THREE.BufferGeometry().setFromPoints(points);
+      state.trajectory.geometry.dispose();
+      state.trajectory.geometry = geom;
+      state.trajectory.visible = true;
+    } else {
+      state.trajectory.visible = false;
+    }
+  }
+
+  function updateCharacterPull(state: NonNullable<typeof sceneRef.current>, pull: number) {
+    if (!state.character) return;
+    const arm = state.character.getObjectByName("arm") as THREE.Mesh | undefined;
+    if (arm) arm.rotation.z = -0.4 - pull * 1.2;
+  }
+
+  function launchProjectile(state: NonNullable<typeof sceneRef.current>, pull: number, dx: number) {
+    if (state.launching || !state.projectile) return;
+    state.launching = true;
+    const power = 8 + pull * 18;
+    const angle = Math.PI / 4 + pull * 0.3;
+    const vx = Math.cos(angle) * power;
+    const vy = Math.sin(angle) * power;
+    const vz = (dx / 200) * power * 0.4;
+    state.projectile.body.velocity.set(vx, vy, vz);
+    state.projectile.body.position.set(-6, 2.2, 0);
+    state.projectile.mesh.visible = true;
+    setTimeout(() => { state.launching = false; }, 800);
+  }
+
+  const onContextCreate = async (gl: any) => {
+    const renderer = new Renderer({ gl });
+    renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    renderer.setClearColor(level.sky);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(level.sky);
+    scene.fog = new THREE.Fog(level.sky, 25, 60);
+
+    const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 100);
+    camera.position.set(0, 6, 18);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambient);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+    dir.position.set(10, 15, 8);
+    scene.add(dir);
+
+    const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.allowSleep = true;
+
+    const groundMat = new CANNON.Material();
+    const groundBody = new CANNON.Body({ mass: 0, material: groundMat });
+    groundBody.addShape(new CANNON.Plane());
+    groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+    world.addBody(groundBody);
+
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshStandardMaterial({ color: 0x5C965B })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    scene.add(groundMesh);
+
+    // Simple hills
+    for (let i = 0; i < 3; i++) {
+      const hill = new THREE.Mesh(
+        new THREE.SphereGeometry(4 + i, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0x6D9B78 })
       );
-      const coordinates: { index: number; row: number; column: number }[] = [];
-      let blockIndex = 0;
-      rowSizes.forEach((count, row) => {
-        for (let column = 0; column < count; column += 1) {
-          coordinates.push({ index: blockIndex, row, column });
-          blockIndex += 1;
-        }
-      });
-      const selected = [...available]
-        .sort((a, b) => {
-          const pointA = coordinates[a];
-          const pointB = coordinates[b];
-          const distanceA = Math.abs(pointA.row - aimedRow) * 1.35 + Math.abs(pointA.column - aimedColumn);
-          const distanceB = Math.abs(pointB.row - aimedRow) * 1.35 + Math.abs(pointB.column - aimedColumn);
-          return distanceA - distanceB;
-        })
-        .slice(0, batchSize);
-      const nextCleared = [...clearedRef.current, ...selected];
-      clearedRef.current = nextCleared;
-      setCleared(nextCleared);
-      const animations = selected.map((index, order) =>
-        Animated.sequence([
-          Animated.delay(order * 85),
-          Animated.parallel([
-            Animated.timing(motions[index].fall, { toValue: 1, duration: 520, useNativeDriver: true }),
-            Animated.timing(motions[index].sway, { toValue: order % 2 === 0 ? 1 : -1, duration: 520, useNativeDriver: true }),
-          ]),
-        ])
-      );
-      onImpact();
-      Animated.parallel(animations).start(() => {
-        shotProgress.setValue(0);
-        launching.current = false;
-        if (nextCleared.length >= level.targets.length && !completeRef.current) {
-          completeRef.current = true;
-          setIsComplete(true);
-          onClear(shotsAfterThis);
-        } else if (shotsAfterThis <= 0) {
-          onFail();
-        }
-      });
+      hill.position.set(-12 + i * 10, -1, -8);
+      scene.add(hill);
+    }
+
+    const boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean }[] = [];
+    let idx = 0;
+    const blockSize = 1.1;
+    level.layout.forEach((count, row) => {
+      for (let col = 0; col < count; col++) {
+        const target = level.targets[idx];
+        const color = COLORS[target.kind];
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(blockSize, blockSize, blockSize),
+          new THREE.MeshStandardMaterial({ color })
+        );
+        const x = (col - (count - 1) / 2) * (blockSize + 0.15);
+        const y = 0.6 + row * (blockSize + 0.05);
+        const z = 0;
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+
+        const body = new CANNON.Body({
+          mass: target.material === "wood" ? 0.6 : target.material === "steel" ? 2.5 : 1.2,
+          shape: new CANNON.Box(new CANNON.Vec3(blockSize / 2, blockSize / 2, blockSize / 2)),
+        });
+        body.position.set(x, y, z);
+        world.addBody(body);
+        boxes.push({ mesh, body, index: idx, cleared: false });
+        idx++;
+      }
     });
+
+    // Catapult
+    const catapult = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 0.8), new THREE.MeshStandardMaterial({ color: 0x79502F }));
+    base.position.set(-6, 0.2, 0);
+    catapult.add(base);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.8, 0.15), new THREE.MeshStandardMaterial({ color: 0x98643A }));
+    arm.position.set(-6, 1.1, 0);
+    arm.rotation.z = 0.3;
+    catapult.add(arm);
+    scene.add(catapult);
+
+    // Character
+    const character = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.1, 0.4), new THREE.MeshStandardMaterial({ color: 0x2C3E50 }));
+    body.position.set(-7.2, 1.2, 0.6);
+    character.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28), new THREE.MeshStandardMaterial({ color: 0xE8C39E }));
+    head.position.set(-7.2, 1.95, 0.6);
+    character.add(head);
+    const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 0.18), new THREE.MeshStandardMaterial({ color: 0xE8C39E }));
+    armMesh.name = "arm";
+    armMesh.position.set(-6.7, 1.4, 0.6);
+    character.add(armMesh);
+    scene.add(character);
+
+    // Projectile
+    const projMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28),
+      new THREE.MeshStandardMaterial({ color: 0xF1B642 })
+    );
+    projMesh.position.set(-6, 2.2, 0);
+    projMesh.visible = false;
+    scene.add(projMesh);
+    const projBody = new CANNON.Body({
+      mass: 0.8,
+      shape: new CANNON.Sphere(0.28),
+    });
+    projBody.position.set(-6, 2.2, 0);
+    projBody.velocity.set(0, 0, 0);
+    world.addBody(projBody);
+    const projectile = { mesh: projMesh, body: projBody };
+
+    // Trajectory line
+    const trajGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
+    const trajectory = new THREE.Line(trajGeom, new THREE.LineDashedMaterial({ color: 0xF1B642, dashSize: 0.3, gapSize: 0.15 }));
+    trajectory.visible = false;
+    scene.add(trajectory);
+
+    sceneRef.current = {
+      scene, camera, renderer, world, boxes, projectile, trajectory, character, catapult,
+      pullAmount: 0, azimuth: 0, elevation: 0.35, launching: false,
+    };
+
+    const animate = () => {
+      if (!sceneRef.current) return;
+      const st = sceneRef.current;
+      if (!pausedRef.current) {
+        st.world.step(1 / 60);
+        st.boxes.forEach(b => {
+          if (!b.cleared) {
+            b.mesh.position.copy(b.body.position as any);
+            b.mesh.quaternion.copy(b.body.quaternion as any);
+            if (b.body.position.y < -2 || b.body.position.y > 20) {
+              b.cleared = true;
+              b.mesh.visible = false;
+              st.world.removeBody(b.body);
+              clearedRef.current += 1;
+              setClearedCount(clearedRef.current);
+              onImpact();
+              if (clearedRef.current >= level.targets.length && !completeRef.current) {
+                completeRef.current = true;
+                setIsComplete(true);
+                onClear(chargesRef.current);
+              }
+            }
+          }
+        });
+        if (st.projectile) {
+          st.projectile.mesh.position.copy(st.projectile.body.position as any);
+          if (st.projectile.body.position.y < -3 || Math.abs(st.projectile.body.position.x) > 30) {
+            st.projectile.mesh.visible = false;
+            st.projectile.body.velocity.set(0, 0, 0);
+            st.projectile.body.position.set(-6, 2.2, 0);
+            if (chargesRef.current <= 0 && clearedRef.current < level.targets.length && !completeRef.current) {
+              onFail();
+            }
+          }
+        }
+      }
+      // Camera orbit
+      const r = 18;
+      const az = st.azimuth;
+      const el = st.elevation;
+      st.camera.position.x = Math.sin(az) * r * Math.cos(el);
+      st.camera.position.z = Math.cos(az) * r * Math.cos(el);
+      st.camera.position.y = 6 + Math.sin(el) * 8;
+      st.camera.lookAt(0, 2, 0);
+
+      st.renderer.render(st.scene, st.camera);
+      gl.endFrameEXP();
+      requestAnimationFrame(animate);
+    };
+    animate();
   };
 
-  const launcherResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
-    onMoveShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
-    onPanResponderMove: (_event, gesture) => {
-      pull.setValue({
-        x: Math.max(-54, Math.min(8, gesture.dx)),
-        y: Math.max(-52, Math.min(22, gesture.dy)),
-      });
-    },
-    onPanResponderRelease: (_event, gesture) => {
-      const draggedBack = gesture.dx < -18 || gesture.dy > 16;
-      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 16, bounciness: 5 }).start();
-      if (draggedBack) launchCartoonShot(gesture.dx, gesture.dy);
-    },
-    onPanResponderTerminate: () => {
-      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
-    },
-  }), [paused, isComplete, charges, level.id]);
-
-  const blockWidth = Math.max(68, Math.min(118, (width - 150) / 4));
-  const targetRows = useMemo(() => {
-    let offset = 0;
-    return level.layout.map((count) => {
-      const row = level.targets.slice(offset, offset + count).map((target, index) => ({ target, index: offset + index }));
-      offset += count;
-      return row;
-    });
-  }, [level.id]);
-
   return (
-    <View style={[styles.root, { backgroundColor: level.sky }]} {...panResponder.panHandlers}>
-      <View style={styles.sun} />
-      <View style={styles.cloudOne}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
-      <View style={styles.cloudTwo}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
-      <Animated.View style={[styles.landscape, { transform: [{ translateX: cameraX }] }]}>
-        <View style={styles.hills}>
-          <View style={[styles.hill, styles.hillOne]} />
-          <View style={[styles.hill, styles.hillTwo]} />
-          <View style={[styles.hill, styles.hillThree]} />
-        </View>
-        <View style={styles.ground}>
-          <View style={styles.grassLine} />
-        </View>
-        <View style={styles.structureArea}>
-          <View style={styles.structureHeader}>
-            <Text style={styles.structureEyebrow}>COMMUNITY CHALLENGE</Text>
-            <Text style={styles.structureTitle}>{level.title}</Text>
-            <Text style={styles.structureSubtitle}>{level.subtitle}</Text>
-          </View>
-          <View style={styles.blocks}>
-            {targetRows.map((row, rowIndex) => (
-              <View key={level.id + "-row-" + rowIndex} style={styles.blockRow}>
-                {row.map(({ target, index }) => {
-                  const motion = motions[index];
-                  const rotate = motion.sway.interpolate({
-                    inputRange: [-1, 1],
-                    outputRange: ["-30deg", "30deg"],
-                  });
-                  const translateY = motion.fall.interpolate({ inputRange: [0, 1], outputRange: [0, 180] });
-                  const translateX = motion.sway.interpolate({ inputRange: [-1, 1], outputRange: [-44, 44] });
-                  const opacity = motion.fall.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] });
-                  return (
-                    <Animated.View
-                      key={level.id + "-" + index}
-                      style={[
-                        styles.block,
-                        { width: blockWidth, backgroundColor: COLORS[target.kind], opacity },
-                        { transform: [{ translateY }, { translateX }, { rotate }] },
-                      ]}
-                    >
-                      <View style={styles.blockShine} />
-                      <Text style={styles.blockText}>{target.label}</Text>
-                    </Animated.View>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        </View>
-        <View style={styles.decorPalmLeft}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
-        <View style={styles.decorPalmRight}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
-      </Animated.View>
-
+    <View style={styles.root}>
+      <GLView style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} {...cameraPan.panHandlers} />
+      <View style={styles.launcherZone} {...launcherPan.panHandlers} />
       <View style={styles.hud}>
         <View>
           <Text style={styles.hudEyebrow}>CATAPULT SHOTS</Text>
           <Text style={styles.hudValue}>{charges}</Text>
         </View>
         <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${(cleared.length / level.targets.length) * 100}%` }]} />
+          <View style={[styles.progressFill, { width: `${(clearedCount / level.targets.length) * 100}%` }]} />
         </View>
-        <Text style={styles.progressText}>{cleared.length}/{level.targets.length} cleared</Text>
+        <Text style={styles.progressText}>{clearedCount}/{level.targets.length} cleared</Text>
       </View>
-
-      <View style={styles.controls}>
-        <Text style={styles.swipeHint}>DRAG THE CATAPULT BAND BACK, THEN RELEASE</Text>
-        <View style={styles.launcherZone} {...launcherResponder.panHandlers}>
-          <View style={styles.catapultBase} />
-          <View style={styles.catapultArm} />
-          <View style={styles.catapultForkLeft} />
-          <View style={styles.catapultForkRight} />
-          <Animated.View style={[styles.catapultBand, { transform: [{ translateX: pull.x }, { translateY: pull.y }] }]} />
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.cartoonShot,
-              {
-                opacity: shotProgress.interpolate({ inputRange: [0, 0.06, 0.82, 1], outputRange: [0, 1, 1, 0] }),
-                transform: [
-                  { translateX: shotProgress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, width * 0.27, width * 0.62] }) },
-                  { translateY: shotProgress.interpolate({ inputRange: [0, 0.35, 0.72, 1], outputRange: [0, -112, -76, 20] }) },
-                  { scale: shotProgress.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0.5, 1, 0.7] }) },
-                ],
-              },
-            ]}
-          >
-            <Text style={styles.shotEmoji}>⚡</Text>
-          </Animated.View>
-        </View>
+      <View style={styles.hint}>
+        <Text style={styles.hintText}>SWIPE TO LOOK AROUND • DRAG CATAPULT TO AIM & LAUNCH</Text>
       </View>
       {paused && <View pointerEvents="none" style={styles.pauseShade}><Text style={styles.pauseText}>PAUSED</Text></View>}
       {isComplete && <View pointerEvents="none" style={styles.completeTag}><Text style={styles.completeText}>ALL ISSUES CLEARED!</Text></View>}
@@ -269,50 +334,16 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, overflow: "hidden" },
-  landscape: { flex: 1, overflow: "hidden" },
-  sun: { position: "absolute", width: 112, height: 112, borderRadius: 56, backgroundColor: "#FFE6A6", opacity: 0.9, top: 22, right: 58 },
-  cloudOne: { position: "absolute", top: 70, left: "18%", flexDirection: "row", alignItems: "center" },
-  cloudTwo: { position: "absolute", top: 118, right: "20%", flexDirection: "row", alignItems: "center", transform: [{ scale: 0.75 }] },
-  cloudPuff: { width: 48, height: 22, borderRadius: 18, backgroundColor: "#FFFFFFA8" },
-  cloudPuffSmall: { width: 28, height: 18, borderRadius: 15, backgroundColor: "#FFFFFFA8", marginLeft: -9, marginTop: -9 },
-  hills: { position: "absolute", left: 0, right: 0, bottom: 48, height: 116 },
-  hill: { position: "absolute", bottom: 0, width: 280, height: 94, borderTopLeftRadius: 150, borderTopRightRadius: 150, backgroundColor: "#6D9B78" },
-  hillOne: { left: -80 },
-  hillTwo: { left: "32%", height: 78, backgroundColor: "#80A77B" },
-  hillThree: { right: -95, height: 112, backgroundColor: "#65916F" },
-  ground: { position: "absolute", left: 0, right: 0, bottom: 0, height: 58, backgroundColor: "#D7B57B" },
-  grassLine: { height: 8, backgroundColor: "#5C965B", borderBottomWidth: 2, borderBottomColor: "#A6C878" },
-  structureArea: { flex: 1, justifyContent: "center", alignItems: "center", paddingTop: 44, paddingBottom: 65 },
-  structureHeader: { alignItems: "center", marginBottom: 14, paddingHorizontal: 20 },
-  structureEyebrow: { color: "#F1B642", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
-  structureTitle: { color: "#173047", fontSize: 26, fontWeight: "900", marginTop: 3 },
-  structureSubtitle: { color: "#29445B", fontSize: 11, marginTop: 3, textAlign: "center" },
-  blocks: { width: "92%", justifyContent: "flex-end", alignItems: "center", gap: 5, paddingBottom: 6 },
-  blockRow: { width: "100%", flexDirection: "row", justifyContent: "center", alignItems: "flex-end", gap: 7 },
-  block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "hidden", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  blockShine: { position: "absolute", top: 0, left: 0, right: 0, height: 6, backgroundColor: "#FFFFFF38" },
-  blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.25, textAlign: "center" },
-  decorPalmLeft: { position: "absolute", bottom: 42, left: 28, alignItems: "center" },
-  decorPalmRight: { position: "absolute", bottom: 42, right: 30, alignItems: "center" },
-  palmTrunk: { width: 8, height: 55, borderRadius: 5, backgroundColor: "#805332", transform: [{ rotate: "-7deg" }] },
-  palmLeaves: { position: "absolute", top: -18, color: "#367D4D", fontSize: 34, fontWeight: "900" },
+  root: { flex: 1 },
+  launcherZone: { position: "absolute", left: 0, bottom: 0, width: 180, height: 160 },
   hud: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#142538D9", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
   hudEyebrow: { color: "#F1B642", fontSize: 8, fontWeight: "900", letterSpacing: 1 },
   hudValue: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", lineHeight: 23 },
   progressTrack: { flex: 1, height: 7, borderRadius: 8, backgroundColor: "#FFFFFF35", overflow: "hidden" },
   progressFill: { height: "100%", backgroundColor: "#F1B642", borderRadius: 8 },
   progressText: { color: "#FFFFFF", fontSize: 9, fontWeight: "800" },
-  controls: { position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center", gap: 5 },
-  swipeHint: { color: "#173047", fontSize: 8, fontWeight: "900", letterSpacing: 1.5 },
-  launcherZone: { width: 170, height: 104, alignItems: "center", justifyContent: "flex-end" },
-  catapultBase: { position: "absolute", bottom: 0, width: 92, height: 16, borderRadius: 10, backgroundColor: "#79502F", borderWidth: 2, borderColor: "#B9864D" },
-  catapultArm: { position: "absolute", bottom: 12, width: 12, height: 78, borderRadius: 8, backgroundColor: "#98643A", transform: [{ rotate: "18deg" }] },
-  catapultForkLeft: { position: "absolute", bottom: 60, left: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "-24deg" }] },
-  catapultForkRight: { position: "absolute", bottom: 60, right: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "24deg" }] },
-  catapultBand: { position: "absolute", bottom: 61, width: 44, height: 5, borderRadius: 4, backgroundColor: "#4A3340", transform: [{ rotate: "-18deg" }] },
-  cartoonShot: { position: "absolute", left: 70, bottom: 58, width: 34, height: 34, borderRadius: 17, backgroundColor: "#F1B642", borderWidth: 3, borderColor: "#FFF0BD", alignItems: "center", justifyContent: "center" },
-  shotEmoji: { color: "#263447", fontSize: 17, fontWeight: "900" },
+  hint: { position: "absolute", bottom: 12, left: 0, right: 0, alignItems: "center" },
+  hintText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 1, backgroundColor: "#142538B8", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 },
   pauseShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#0C172677", alignItems: "center", justifyContent: "center" },
   pauseText: { color: "#FFFFFF", fontSize: 32, fontWeight: "900", letterSpacing: 3 },
   completeTag: { position: "absolute", top: "42%", alignSelf: "center", backgroundColor: "#142538E8", borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },

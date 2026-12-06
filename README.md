@@ -4,25 +4,31 @@ An original offline-first 3D physics puzzle game for Android, built with Expo, R
 
 ## Game concept
 
-Pull back the wooden launcher and send a ball into colourful, labelled structures representing everyday challenges. Each level has a different theme, a limited number of balls, and destructible 3D blocks. Clear the structure to unlock the next challenge.
+Pull back the wooden catapult (with your character) and send a ball along a visible trajectory into colourful 3D structures representing everyday challenges. Each level has a different theme, a limited number of balls, and destructible 3D blocks that fall under real physics force. Clear the structure to unlock the next challenge.
+
+## Controls
+
+- **Swipe anywhere** on the screen to freely orbit the camera in 360° around the scene.
+- **Drag on the catapult area** (bottom-left) to pull back, aim, and see the trajectory line. Release to launch.
+- The character animates pulling the band. Boxes respond to impact force with realistic physics.
 
 ## Ten levels
 
-1. Poverty — No Food, No Clean Water, No Home, No Jobs, High Prices, Low Wages
-2. Power Crisis — Blackouts, Dark Homes, Failed Grid, Lost Work
-3. Education — Broken Classrooms, No Books, No Desks, Few Teachers
-4. Healthcare — No Medicine, Long Queues, Few Doctors, Broken Clinics
-5. Unemployment — No Jobs, Low Wages, No Training, Rising Rent
-6. Corruption — Bribery, Wasted Funds, No Oversight, Secret Deals
-7. Infrastructure — Bad Roads, Flooding, No Water, Broken Bridges
-8. Community Safety — Unsafe Streets, Poor Lighting, Slow Response, Weak Support
-9. Good Governance — No Transparency, Weak Systems, Poor Services, No Accountability
-10. The Big Challenge — a combined final structure
+1. Our Streets — waste, damaged roads, flooding
+2. Clean Communities — water, sanitation, transport
+3. Education for All
+4. Healthcare
+5. Jobs & Opportunity
+6. Power for Everyone
+7. Cost of Living
+8. Community Safety
+9. Good Governance
+10. The Big Challenge
 
 ## Stack
 
 - Expo SDK 54 / React Native 0.81
-- Three.js + Expo GL for real-time 3D rendering
+- Three.js + expo-gl / expo-three for real-time 3D rendering
 - cannon-es for rigid-body physics
 - AsyncStorage for local progress and stars
 - Expo Haptics for tactile feedback
@@ -36,9 +42,11 @@ npm install
 npx expo start
 ```
 
-## Android build
+**Note:** Because this uses native OpenGL modules (expo-gl), a development build or EAS build is required. Pure Expo Go may not support the full 3D stack after the native dependency was added. Run `eas build --profile preview --platform android` to produce a new APK, then subsequent JS changes can be delivered via the OTA workflow.
 
-The project includes EAS profiles for internal APK testing and production Android App Bundle builds. Link a dedicated Expo project with `eas init` before running an EAS build. Do not reuse another app's project ID.
+## Android build & OTA
+
+The project includes EAS profiles and a GitHub Action (`.github/workflows/ota-update.yml`) that publishes OTA updates to the preview channel on every push to `main`.
 
 ## Notes
 
