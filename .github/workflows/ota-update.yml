@@ -37,6 +37,12 @@ jobs:
       - name: Type-check application
         run: npm run typecheck
 
+      - name: Inspect resolved Expo package versions
+        run: |
+          node -e "for (const name of ['expo', 'expo-asset', 'expo-audio']) { const p = require(name + '/package.json'); console.log(name + ': ' + p.version); }"
+          sed -n '1,8p' node_modules/expo-asset/build/AssetSources.js
+          node -e "console.log('Expo internal bundle origin:', require('fs').existsSync('node_modules/expo/internal/bundle-origin.js'))"
+
       - name: Verify Android JavaScript bundle
         run: npx expo export --platform android --output-dir dist
 
