@@ -12,7 +12,7 @@ import { COLORS, Level } from "../data/levels";
 type Props = {
   level: Level;
   paused: boolean;
-  onClear: () => void;
+  onClear: (shotsLeft: number) => void;
   onFail: () => void;
   onImpact: () => void;
 };
@@ -58,8 +58,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          !paused && Math.abs(gesture.dx) > 9 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onMoveShouldSetPanResponder: () => false,
         onPanResponderMove: (_event, gesture) => {
           cameraX.setValue(Math.max(-42, Math.min(42, gesture.dx * 0.35)));
         },
@@ -70,7 +69,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     [paused, cameraX]
   );
 
-  const launchCartoonShot = () => {
+  const launchCartoonShot = (dragX: number, dragY: number) => {
     if (paused || isComplete || charges <= 0 || launching.current) return;
     const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
     if (!available.length) return;
@@ -86,7 +85,8 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (!finished) { launching.current = false; return; }
-      const batchSize = Math.max(1, Math.ceil(level.targets.length / Math.max(1, level.balls)));
+      const pullStrength = Math.max(Math.abs(dragX), Math.abs(dragY));
+      const batchSize = pullStrength >= 42 ? 3 : pullStrength >= 26 ? 2 : 1;
       const selected = available.slice(0, batchSize);
       const nextCleared = [...clearedRef.current, ...selected];
       clearedRef.current = nextCleared;
@@ -107,7 +107,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
         if (nextCleared.length >= level.targets.length && !completeRef.current) {
           completeRef.current = true;
           setIsComplete(true);
-          onClear();
+          onClear(shotsAfterThis);
         } else if (shotsAfterThis <= 0) {
           onFail();
         }
@@ -127,7 +127,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     onPanResponderRelease: (_event, gesture) => {
       const draggedBack = gesture.dx < -18 || gesture.dy > 16;
       Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 16, bounciness: 5 }).start();
-      if (draggedBack) launchCartoonShot();
+      if (draggedBack) launchCartoonShot(gesture.dx, gesture.dy);
     },
     onPanResponderTerminate: () => {
       Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
