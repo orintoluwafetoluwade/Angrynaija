@@ -21,12 +21,13 @@
     "expo-asset": "~12.0.14",
     "expo-gl": "~16.0.0",
     "expo-three": "^8.0.0",
-    "three": "^0.170.0",
-    "cannon-es": "^0.20.0"
+    "three": "0.166.1",
+    "cannon-es": "^0.20.0",
+    "expo-file-system": "~19.0.24"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.166.0",
     "typescript": "~5.9.2"
   }
 }
