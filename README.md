@@ -4,13 +4,14 @@ An original offline-first 3D physics puzzle game for Android, built with Expo, R
 
 ## Game concept
 
-Pull back the wooden catapult (with your character) and send a ball along a visible trajectory into colourful 3D structures representing everyday challenges. Each level has a different theme, a limited number of balls, and destructible 3D blocks that fall under real physics force. Clear the structure to unlock the next challenge.
+Explore a cinematic side-view 3D scene with a Nigerian character and colourful physics-based structures representing everyday challenges. Tap a block to trigger a chain reaction: nearby blocks tip, collide, tumble and fall from the platform under real rigid-body physics. Each level has a different theme and a limited number of taps. Clear the structure to unlock the next challenge.
 
 ## Controls
 
-- **Swipe anywhere** on the screen to freely orbit the camera in 360° around the scene.
-- **Drag on the catapult area** (bottom-left) to pull back, aim, and see the trajectory line. Release to launch.
-- The character animates pulling the band. Boxes respond to impact force with realistic physics.
+- **Tap any visible block** to activate it and set off a nearby chain reaction.
+- The camera smoothly zooms toward the selected area, then pulls back to the full side view.
+- Blocks rotate, collide, topple and fall from a finite platform with gravity, friction and angular momentum.
+- The character remains in the scene with a subtle idle animation; lighting, shadows, layered scenery and material depth keep the presentation dimensional.
 
 ## Ten levels
 
