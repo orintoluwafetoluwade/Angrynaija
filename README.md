@@ -1,17 +1,16 @@
 # Angry Naija 🇳🇬
 
-An original offline-first 3D physics puzzle game for Android, built with Expo, React Native, Three.js and cannon-es.
+An original offline-first 2D physics-style puzzle game for Android, built with Expo and React Native.
 
 ## Game concept
 
-Explore a cinematic side-view 3D scene with a Nigerian character and colourful physics-based structures representing everyday challenges. Tap a block to trigger a chain reaction: nearby blocks tip, collide, tumble and fall from the platform under real rigid-body physics. Each level has a different theme and a limited number of taps. Clear the structure to unlock the next challenge.
+Explore colourful 2D scenes inspired by everyday Nigerian challenges. Switch between a straight-on Front View and a layered Side View at any time to inspect the structure from another angle. Use the original touch controls to clear the labelled blocks, with animated falls and chain reactions. Each level has a different theme and a limited number of moves.
 
 ## Controls
 
-- **Tap any visible block** to activate it and set off a nearby chain reaction.
-- The camera smoothly zooms toward the selected area, then pulls back to the full side view.
-- Blocks rotate, collide, topple and fall from a finite platform with gravity, friction and angular momentum.
-- The character remains in the scene with a subtle idle animation; lighting, shadows, layered scenery and material depth keep the presentation dimensional.
+- **Front / Side switch:** change between the original front-facing layout and a layered 2D side profile.
+- **Drag the launcher control:** use the original touch interaction to play.
+- Blocks animate as they fall and clear; the side profile adds visual depth without changing level progress.
 
 ## Ten levels
 
@@ -29,8 +28,6 @@ Explore a cinematic side-view 3D scene with a Nigerian character and colourful p
 ## Stack
 
 - Expo SDK 54 / React Native 0.81
-- Three.js + expo-gl / expo-three for real-time 3D rendering
-- cannon-es for rigid-body physics
 - AsyncStorage for local progress and stars
 - Expo Haptics for tactile feedback
 
@@ -43,11 +40,9 @@ npm install
 npx expo start
 ```
 
-**Note:** Because this uses native OpenGL modules (expo-gl), a development build or EAS build is required. Pure Expo Go may not support the full 3D stack after the native dependency was added. Run `eas build --profile preview --platform android` to produce a new APK, then subsequent JS changes can be delivered via the OTA workflow.
-
 ## Android build & OTA
 
-The project includes EAS profiles and a GitHub Action (`.github/workflows/ota-update.yml`) that publishes OTA updates to the preview channel on every push to `main`.
+The project includes EAS profiles and a GitHub Action (`.github/workflows/ota-update.yml`) that publishes OTA updates to the preview channel on every push to `main`. This 2D scene update is JavaScript-only and is intended for OTA delivery.
 
 ## Notes
 
