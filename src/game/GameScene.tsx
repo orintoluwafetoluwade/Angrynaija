@@ -85,9 +85,36 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (!finished) { launching.current = false; return; }
-      const pullStrength = Math.max(Math.abs(dragX), Math.abs(dragY));
-      const batchSize = pullStrength >= 42 ? 3 : pullStrength >= 26 ? 2 : 1;
-      const selected = available.slice(0, batchSize);
+      // Aim vertically at a row and horizontally across that row. A stronger
+      // pull creates a wider cartoon impact combo, but every hit is still
+      // resolved against the remaining blocks in the chosen area.
+      const pullStrength = Math.abs(dragX);
+      const batchSize = pullStrength >= 42 ? 3 : pullStrength >= 28 ? 2 : 1;
+      const rowCount = Math.max(1, level.layout.length);
+      const aimedY = Math.max(-52, Math.min(22, dragY));
+      const aimedRow = Math.round(((22 - aimedY) / 74) * (rowCount - 1));
+      const rowSizes = level.layout;
+      const rowSize = rowSizes[aimedRow] ?? 1;
+      const aimedColumn = Math.round(
+        Math.max(0, Math.min(1, (Math.abs(dragX) - 18) / 36)) * Math.max(0, rowSize - 1)
+      );
+      const coordinates: { index: number; row: number; column: number }[] = [];
+      let blockIndex = 0;
+      rowSizes.forEach((count, row) => {
+        for (let column = 0; column < count; column += 1) {
+          coordinates.push({ index: blockIndex, row, column });
+          blockIndex += 1;
+        }
+      });
+      const selected = [...available]
+        .sort((a, b) => {
+          const pointA = coordinates[a];
+          const pointB = coordinates[b];
+          const distanceA = Math.abs(pointA.row - aimedRow) * 1.35 + Math.abs(pointA.column - aimedColumn);
+          const distanceB = Math.abs(pointB.row - aimedRow) * 1.35 + Math.abs(pointB.column - aimedColumn);
+          return distanceA - distanceB;
+        })
+        .slice(0, batchSize);
       const nextCleared = [...clearedRef.current, ...selected];
       clearedRef.current = nextCleared;
       setCleared(nextCleared);
