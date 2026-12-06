@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: Align Expo packages with the installed SDK
+        run: npx expo install --fix
+
       - name: Commit synchronized npm lockfile
         run: |
           if ! git diff --quiet -- package-lock.json; then
@@ -39,9 +42,6 @@ jobs:
             git commit -m "chore: sync npm lockfile"
             git push origin HEAD:main
           fi
-
-      - name: Align Expo packages with the installed SDK
-        run: npx expo install --fix
 
       - name: Type-check application
         run: npm run typecheck
