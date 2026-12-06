@@ -135,7 +135,6 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
 
     const groundMat = new CANNON.Material("ground");
     const boxMat = new CANNON.Material("box");
-    const ballMat = new CANNON.Material("ball");
     const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.81, 0) });
     world.broadphase = new CANNON.SAPBroadphase(world);
     world.allowSleep = true;
@@ -143,8 +142,6 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     world.defaultContactMaterial.restitution = 0.15;
     world.addContactMaterial(new CANNON.ContactMaterial(groundMat, boxMat, { friction: 0.6, restitution: 0.05 }));
     world.addContactMaterial(new CANNON.ContactMaterial(boxMat, boxMat, { friction: 0.5, restitution: 0.1 }));
-    world.addContactMaterial(new CANNON.ContactMaterial(ballMat, boxMat, { friction: 0.3, restitution: 0.35 }));
-    world.addContactMaterial(new CANNON.ContactMaterial(ballMat, groundMat, { friction: 0.4, restitution: 0.2 }));
 
     const platformBody = new CANNON.Body({ mass: 0, material: groundMat });
     platformBody.addShape(new CANNON.Box(new CANNON.Vec3(4.8, 0.25, 2.15)));
