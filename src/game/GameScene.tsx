@@ -363,7 +363,6 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
   return (
     <View style={styles.root}>
       <GLView
-        key={level.id}
         style={StyleSheet.absoluteFill}
         onLayout={event => setSceneSize({
           width: event.nativeEvent.layout.width,
