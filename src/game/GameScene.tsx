@@ -13,6 +13,7 @@ type Props = {
   level: Level;
   paused: boolean;
   onClear: () => void;
+  onFail: () => void;
   onImpact: () => void;
 };
 
@@ -21,7 +22,7 @@ type BlockMotion = {
   sway: Animated.Value;
 };
 
-const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props) {
+const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact }: Props) {
   const { width } = useWindowDimensions();
   const [charges, setCharges] = useState(level.balls);
   const [cleared, setCleared] = useState<number[]>([]);
@@ -74,6 +75,7 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
     const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
     if (!available.length) return;
     launching.current = true;
+    const shotsAfterThis = charges - 1;
     setCharges((value) => Math.max(0, value - 1));
     shotProgress.setValue(0);
     onImpact();
@@ -106,6 +108,8 @@ const GameScene = function GameScene({ level, paused, onClear, onImpact }: Props
           completeRef.current = true;
           setIsComplete(true);
           onClear();
+        } else if (shotsAfterThis <= 0) {
+          onFail();
         }
       });
     });
