@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View, PanResponder, useWindowDimensions } from "react-native";
+import { StyleSheet, Text, View, PanResponder } from "react-native";
 import { GLView } from "expo-gl";
 import { Renderer } from "expo-three";
 import * as THREE from "three";
@@ -15,31 +15,27 @@ type Props = {
 };
 
 const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact }: Props) {
-  const { width, height } = useWindowDimensions();
+  const [sceneSize, setSceneSize] = useState({ width: 1, height: 1 });
   const [charges, setCharges] = useState(level.balls);
   const [clearedCount, setClearedCount] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const sceneRef = useRef<{
-    scene: THREE.Scene;
-    camera: THREE.PerspectiveCamera;
-    renderer: Renderer;
-    world: CANNON.World;
-    boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean }[];
-    projectile: { mesh: THREE.Mesh; body: CANNON.Body } | null;
-    trajectory: THREE.Line;
-    character: THREE.Group;
-    catapult: THREE.Group;
-    pullAmount: number;
-    azimuth: number;
-    elevation: number;
-    launching: boolean;
+    scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: Renderer; world: CANNON.World;
+    boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean; activated: boolean }[];
+    character: THREE.Group; cameraFocusX: number; cameraZoom: number; cameraZoomTarget: number;
+    focusUntil: number; lastActionAt: number; failed: boolean;
   } | null>(null);
+  const animationFrameRef = useRef<number | null>(null);
   const chargesRef = useRef(level.balls);
   const clearedRef = useRef(0);
   const completeRef = useRef(false);
   const pausedRef = useRef(paused);
 
   useEffect(() => { pausedRef.current = paused; }, [paused]);
+  useEffect(() => () => {
+    if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current);
+    sceneRef.current = null;
+  }, []);
   useEffect(() => { chargesRef.current = charges; }, [charges]);
 
   useEffect(() => {
@@ -51,85 +47,58 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     completeRef.current = false;
   }, [level.id]);
 
-  const cameraPan = useMemo(() => PanResponder.create({
+  const scenePan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderMove: (_e, g) => {
-      if (!sceneRef.current) return;
-      sceneRef.current.azimuth -= g.dx * 0.004;
-      sceneRef.current.elevation = Math.max(-0.2, Math.min(0.9, sceneRef.current.elevation - g.dy * 0.004));
-    },
-  }), []);
-
-  const launcherPan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => !pausedRef.current && !completeRef.current && chargesRef.current > 0,
-    onMoveShouldSetPanResponder: () => !pausedRef.current && !completeRef.current && chargesRef.current > 0,
-    onPanResponderMove: (_e, g) => {
-      if (!sceneRef.current) return;
-      const pull = Math.min(1.4, Math.max(0, -g.dy / 160 + Math.abs(g.dx) / 200));
-      sceneRef.current.pullAmount = pull;
-      updateTrajectory(sceneRef.current, pull, g.dx);
-      updateCharacterPull(sceneRef.current, pull);
-    },
-    onPanResponderRelease: (_e, g) => {
+    onPanResponderRelease: (event, gesture) => {
       if (!sceneRef.current || pausedRef.current || completeRef.current || chargesRef.current <= 0) return;
-      const pull = sceneRef.current.pullAmount;
-      if (pull > 0.12) {
-        launchProjectile(sceneRef.current, pull, g.dx);
-        setCharges(c => Math.max(0, c - 1));
-        onImpact();
-      }
-      sceneRef.current.pullAmount = 0;
-      updateTrajectory(sceneRef.current, 0, 0);
-      updateCharacterPull(sceneRef.current, 0);
+      if (Math.abs(gesture.dx) > 12 || Math.abs(gesture.dy) > 12) return;
+      const state = sceneRef.current;
+      const point = new THREE.Vector2(
+        (event.nativeEvent.locationX / sceneSize.width) * 2 - 1,
+        -(event.nativeEvent.locationY / sceneSize.height) * 2 + 1
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(point, state.camera);
+      const available = state.boxes.filter(box => !box.cleared && !box.activated);
+      const hit = raycaster.intersectObjects(available.map(box => box.mesh), false)[0];
+      if (!hit) return;
+      const selected = available.find(box => box.mesh === hit.object);
+      if (selected) activateBlock(state, selected);
     },
-  }), []);
+  }), [sceneSize, onImpact]);
 
-  function updateTrajectory(state: NonNullable<typeof sceneRef.current>, pull: number, dx: number) {
-    if (!state.trajectory) return;
-    const points: THREE.Vector3[] = [];
-    const start = new THREE.Vector3(-6.2, 2.4, 0);
-    const power = 7 + pull * 16;
-    const angle = Math.PI / 4.2 + pull * 0.25;
-    const dirX = Math.cos(angle) * power;
-    const dirY = Math.sin(angle) * power;
-    const dirZ = (dx / 180) * power * 0.35;
-    for (let t = 0; t < 2.8; t += 0.06) {
-      const x = start.x + dirX * t;
-      const y = start.y + dirY * t - 0.5 * 9.81 * t * t;
-      const z = start.z + dirZ * t;
-      if (y < 0.15) break;
-      points.push(new THREE.Vector3(x, y, z));
-    }
-    if (points.length > 1) {
-      const geom = new THREE.BufferGeometry().setFromPoints(points);
-      state.trajectory.geometry.dispose();
-      state.trajectory.geometry = geom;
-      state.trajectory.visible = true;
-    } else {
-      state.trajectory.visible = false;
-    }
-  }
-
-  function updateCharacterPull(state: NonNullable<typeof sceneRef.current>, pull: number) {
-    if (!state.character) return;
-    const arm = state.character.getObjectByName("arm") as THREE.Mesh | undefined;
-    if (arm) arm.rotation.z = -0.3 - pull * 1.1;
-  }
-
-  function launchProjectile(state: NonNullable<typeof sceneRef.current>, pull: number, dx: number) {
-    if (state.launching || !state.projectile) return;
-    state.launching = true;
-    const power = 7 + pull * 16;
-    const angle = Math.PI / 4.2 + pull * 0.25;
-    const vx = Math.cos(angle) * power;
-    const vy = Math.sin(angle) * power;
-    const vz = (dx / 180) * power * 0.35;
-    state.projectile.body.velocity.set(vx, vy, vz);
-    state.projectile.body.position.set(-6.2, 2.4, 0);
-    state.projectile.body.angularVelocity.set(0, 0, 0);
-    state.projectile.mesh.visible = true;
-    setTimeout(() => { state.launching = false; }, 700);
+  function activateBlock(
+    state: NonNullable<typeof sceneRef.current>,
+    selected: NonNullable<typeof sceneRef.current>["boxes"][number]
+  ) {
+    if (selected.cleared || selected.activated || pausedRef.current || completeRef.current) return;
+    selected.activated = true;
+    const origin = selected.body.position;
+    const pushDirection = origin.x >= 0 ? -1 : 1;
+    selected.body.wakeUp();
+    selected.body.applyImpulse(new CANNON.Vec3(pushDirection * 7.5, 5.2, 0.75), selected.body.position);
+    selected.body.angularVelocity.set(0, 0, pushDirection * 3.4);
+    state.boxes.forEach(box => {
+      if (box === selected || box.cleared || box.activated) return;
+      const dx = box.body.position.x - origin.x;
+      const dy = box.body.position.y - origin.y;
+      if (Math.sqrt(dx * dx + dy * dy) > 2.15) return;
+      const direction = dx === 0 ? pushDirection : Math.sign(dx);
+      box.body.wakeUp();
+      box.body.applyImpulse(
+        new CANNON.Vec3(direction * 3.8, 3.1, box.index % 2 === 0 ? 0.65 : -0.65),
+        box.body.position
+      );
+      box.body.angularVelocity.set(0, 0, direction * 2.25);
+    });
+    state.cameraFocusX = origin.x * 0.42;
+    state.cameraZoomTarget = 1.2;
+    state.focusUntil = Date.now() + 850;
+    state.lastActionAt = Date.now();
+    chargesRef.current = Math.max(0, chargesRef.current - 1);
+    setCharges(chargesRef.current);
+    onImpact();
   }
 
   const onContextCreate = async (gl: any) => {
@@ -143,8 +112,9 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     scene.background = new THREE.Color(level.sky);
     scene.fog = new THREE.Fog(level.sky, 22, 55);
 
-    const camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 120);
-    camera.position.set(0, 7, 19);
+    const camera = new THREE.PerspectiveCamera(43, gl.drawingBufferWidth / gl.drawingBufferHeight, 0.1, 120);
+    camera.position.set(0, 5.8, 19);
+    camera.lookAt(0, 2.1, 0);
 
     const hemi = new THREE.HemisphereLight(0x87CEEB, 0x3A5F3A, 0.55);
     scene.add(hemi);
@@ -176,25 +146,54 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     world.addContactMaterial(new CANNON.ContactMaterial(ballMat, boxMat, { friction: 0.3, restitution: 0.35 }));
     world.addContactMaterial(new CANNON.ContactMaterial(ballMat, groundMat, { friction: 0.4, restitution: 0.2 }));
 
+    const platformBody = new CANNON.Body({ mass: 0, material: groundMat });
+    platformBody.addShape(new CANNON.Box(new CANNON.Vec3(4.8, 0.25, 2.15)));
+    platformBody.position.set(0, -0.25, 0);
+    world.addBody(platformBody);
     const groundBody = new CANNON.Body({ mass: 0, material: groundMat });
     groundBody.addShape(new CANNON.Plane());
     groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+    groundBody.position.set(0, -2.35, 0);
     world.addBody(groundBody);
 
     const groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(50, 50),
-      new THREE.MeshStandardMaterial({ color: 0x6B8E4E, roughness: 0.85, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0x6B8E4E, roughness: 0.9, metalness: 0.02 })
     );
     groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.y = -2.36;
     groundMesh.receiveShadow = true;
     scene.add(groundMesh);
+    const platformMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(9.6, 0.5, 4.3),
+      new THREE.MeshStandardMaterial({ color: 0x76533D, roughness: 0.72, metalness: 0.03 })
+    );
+    platformMesh.position.set(0, -0.25, 0);
+    platformMesh.castShadow = true;
+    platformMesh.receiveShadow = true;
+    scene.add(platformMesh);
+    const platformTop = new THREE.Mesh(
+      new THREE.BoxGeometry(9.35, 0.06, 4.08),
+      new THREE.MeshStandardMaterial({ color: 0xB58A5B, roughness: 0.82 })
+    );
+    platformTop.position.set(0, 0.035, 0);
+    platformTop.receiveShadow = true;
+    scene.add(platformTop);
+    const characterStand = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.45, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0x76533D, roughness: 0.78 })
+    );
+    characterStand.position.set(-7.3, -0.15, 0.4);
+    characterStand.castShadow = true;
+    characterStand.receiveShadow = true;
+    scene.add(characterStand);
 
     const path = new THREE.Mesh(
       new THREE.PlaneGeometry(8, 30),
       new THREE.MeshStandardMaterial({ color: 0xC4A574, roughness: 0.9 })
     );
     path.rotation.x = -Math.PI / 2;
-    path.position.y = 0.01;
+    path.position.y = -2.34;
     path.receiveShadow = true;
     scene.add(path);
 
@@ -226,7 +225,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
       scene.add(leaves);
     }
 
-    const boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean }[] = [];
+    const boxes: { mesh: THREE.Mesh; body: CANNON.Body; index: number; cleared: boolean; activated: boolean }[] = [];
     let idx = 0;
     const blockSize = 1.05;
     level.layout.forEach((count, row) => {
@@ -261,28 +260,10 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
         });
         body.position.set(x, y, z);
         world.addBody(body);
-        boxes.push({ mesh, body, index: idx, cleared: false });
+        boxes.push({ mesh, body, index: idx, cleared: false, activated: false });
         idx++;
       }
     });
-
-    const catapult = new THREE.Group();
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 0.28, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x6D4C41, roughness: 0.65 })
-    );
-    base.position.set(-6.2, 0.18, 0);
-    base.castShadow = true;
-    catapult.add(base);
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 1.9, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x8D6E63, roughness: 0.6 })
-    );
-    arm.position.set(-6.2, 1.15, 0);
-    arm.rotation.z = 0.25;
-    arm.castShadow = true;
-    catapult.add(arm);
-    scene.add(catapult);
 
     const character = new THREE.Group();
     const body = new THREE.Mesh(
@@ -316,97 +297,87 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
     character.add(armMesh);
     scene.add(character);
 
-    const projMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.26, 16, 12),
-      new THREE.MeshStandardMaterial({ color: 0xF4C430, roughness: 0.25, metalness: 0.4 })
-    );
-    projMesh.position.set(-6.2, 2.4, 0);
-    projMesh.visible = false;
-    projMesh.castShadow = true;
-    scene.add(projMesh);
-    const projBody = new CANNON.Body({
-      mass: 0.7,
-      material: ballMat,
-      shape: new CANNON.Sphere(0.26),
-      linearDamping: 0.02,
-    });
-    projBody.position.set(-6.2, 2.4, 0);
-    projBody.velocity.set(0, 0, 0);
-    world.addBody(projBody);
-    const projectile = { mesh: projMesh, body: projBody };
-
-    const trajGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
-    const trajectory = new THREE.Line(
-      trajGeom,
-      new THREE.LineDashedMaterial({ color: 0xF4C430, dashSize: 0.25, gapSize: 0.12, linewidth: 2 })
-    );
-    trajectory.visible = false;
-    scene.add(trajectory);
-
     sceneRef.current = {
-      scene, camera, renderer, world, boxes, projectile, trajectory, character, catapult,
-      pullAmount: 0, azimuth: 0, elevation: 0.32, launching: false,
+      scene, camera, renderer, world, boxes, character,
+      cameraFocusX: 0, cameraZoom: 1, cameraZoomTarget: 1,
+      focusUntil: 0, lastActionAt: 0, failed: false,
     };
 
     const animate = () => {
       if (!sceneRef.current) return;
       const st = sceneRef.current;
+      const now = Date.now();
       if (!pausedRef.current) {
         st.world.step(1 / 60, 1 / 60, 3);
-        st.boxes.forEach(b => {
-          if (!b.cleared) {
-            b.mesh.position.copy(b.body.position as any);
-            b.mesh.quaternion.copy(b.body.quaternion as any);
-            if (b.body.position.y < -1.5 || Math.abs(b.body.position.x) > 25 || Math.abs(b.body.position.z) > 20) {
-              b.cleared = true;
-              b.mesh.visible = false;
-              st.world.removeBody(b.body);
-              clearedRef.current += 1;
-              setClearedCount(clearedRef.current);
-              onImpact();
-              if (clearedRef.current >= level.targets.length && !completeRef.current) {
-                completeRef.current = true;
-                setIsComplete(true);
-                onClear(chargesRef.current);
-              }
+        st.boxes.forEach(box => {
+          if (box.cleared) return;
+          box.mesh.position.copy(box.body.position as any);
+          box.mesh.quaternion.copy(box.body.quaternion as any);
+          const fallen = box.body.position.y < -1.72 ||
+            Math.abs(box.body.position.x) > 5.9 ||
+            Math.abs(box.body.position.z) > 3.15;
+          if (fallen) {
+            box.cleared = true;
+            box.mesh.visible = false;
+            st.world.removeBody(box.body);
+            clearedRef.current += 1;
+            setClearedCount(clearedRef.current);
+            onImpact();
+            if (clearedRef.current >= level.targets.length && !completeRef.current) {
+              completeRef.current = true;
+              setIsComplete(true);
+              onClear(chargesRef.current);
             }
           }
         });
-        if (st.projectile) {
-          st.projectile.mesh.position.copy(st.projectile.body.position as any);
-          st.projectile.mesh.quaternion.copy(st.projectile.body.quaternion as any);
-          if (st.projectile.body.position.y < -2.5 || Math.abs(st.projectile.body.position.x) > 28) {
-            st.projectile.mesh.visible = false;
-            st.projectile.body.velocity.set(0, 0, 0);
-            st.projectile.body.position.set(-6.2, 2.4, 0);
-            if (chargesRef.current <= 0 && clearedRef.current < level.targets.length && !completeRef.current) {
-              onFail();
-            }
-          }
+        if (now >= st.focusUntil) {
+          st.cameraZoomTarget = 1;
+          st.cameraFocusX += (0 - st.cameraFocusX) * 0.045;
+        }
+        st.cameraZoom += (st.cameraZoomTarget - st.cameraZoom) * 0.085;
+        st.character.position.y = Math.sin(now * 0.0018) * 0.025;
+        const stillMoving = st.boxes.some(box =>
+          !box.cleared && (
+            box.body.velocity.length() > 0.18 ||
+            box.body.angularVelocity.length() > 0.18
+          )
+        );
+        if (
+          chargesRef.current <= 0 &&
+          clearedRef.current < level.targets.length &&
+          !st.failed &&
+          now - st.lastActionAt > 2200 &&
+          !stillMoving
+        ) {
+          st.failed = true;
+          onFail();
         }
       }
-      const r = 17.5;
-      const az = st.azimuth;
-      const el = st.elevation;
-      st.camera.position.x = Math.sin(az) * r * Math.cos(el);
-      st.camera.position.z = Math.cos(az) * r * Math.cos(el);
-      st.camera.position.y = 6.5 + Math.sin(el) * 7;
-      st.camera.lookAt(0, 2.2, 0);
-
+      const zoomDistance = 19 / st.cameraZoom;
+      st.camera.position.set(st.cameraFocusX, 5.8, zoomDistance);
+      st.camera.lookAt(st.cameraFocusX, 2.05, 0);
       st.renderer.render(st.scene, st.camera);
       gl.endFrameEXP();
-      requestAnimationFrame(animate);
+      animationFrameRef.current = requestAnimationFrame(animate);
     };
     animate();
   };
 
   return (
     <View style={styles.root}>
-      <GLView style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} {...cameraPan.panHandlers} />
-      <View style={styles.launcherZone} {...launcherPan.panHandlers} />
+      <GLView
+        key={level.id}
+        style={StyleSheet.absoluteFill}
+        onLayout={event => setSceneSize({
+          width: event.nativeEvent.layout.width,
+          height: event.nativeEvent.layout.height,
+        })}
+        onContextCreate={onContextCreate}
+        {...scenePan.panHandlers}
+      />
       <View style={styles.hud}>
         <View>
-          <Text style={styles.hudEyebrow}>CATAPULT SHOTS</Text>
+          <Text style={styles.hudEyebrow}>TAPS LEFT</Text>
           <Text style={styles.hudValue}>{charges}</Text>
         </View>
         <View style={styles.progressTrack}>
@@ -415,7 +386,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
         <Text style={styles.progressText}>{clearedCount}/{level.targets.length} cleared</Text>
       </View>
       <View style={styles.hint}>
-        <Text style={styles.hintText}>SWIPE TO LOOK AROUND • DRAG CATAPULT TO AIM & LAUNCH</Text>
+        <Text style={styles.hintText}>TAP A BLOCK TO START A CHAIN REACTION</Text>
       </View>
       {paused && <View pointerEvents="none" style={styles.pauseShade}><Text style={styles.pauseText}>PAUSED</Text></View>}
       {isComplete && <View pointerEvents="none" style={styles.completeTag}><Text style={styles.completeText}>ALL ISSUES CLEARED!</Text></View>}
@@ -425,7 +396,6 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  launcherZone: { position: "absolute", left: 0, bottom: 0, width: 190, height: 170 },
   hud: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#142538D9", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
   hudEyebrow: { color: "#F1B642", fontSize: 8, fontWeight: "900", letterSpacing: 1 },
   hudValue: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", lineHeight: 23 },
