@@ -199,7 +199,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
           </View>
           <View style={styles.blocks}>
             {targetRows.map((row, rowIndex) => (
-              <Animated.View key={level.id + "-row-" + rowIndex} style={[styles.blockRow, { transform: [{ translateX: Animated.multiply(sideOffset, rowIndex) }, { scaleX: sideScale }] }]}>
+              <Animated.View key={level.id + "-row-" + rowIndex} style={[styles.blockRow, viewMode === "side" && styles.sideBlockRow, { transform: [{ translateX: Animated.multiply(sideOffset, rowIndex) }, { scaleX: sideScale }] }]}>
                 {row.map(({ target, index }) => {
                   const motion = motions[index];
                   const rotate = motion.sway.interpolate({
@@ -218,6 +218,7 @@ const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact 
                         { transform: [{ translateY }, { translateX }, { rotate }] },
                       ]}
                     >
+                      {viewMode === "side" && <><View style={styles.blockSideFace} /><View style={styles.blockBottomFace} /></>}
                       <View style={styles.blockShine} />
                       <Text style={styles.blockText}>{target.label}</Text>
                     </Animated.View>
@@ -303,7 +304,9 @@ const styles = StyleSheet.create({
   structureSubtitle: { color: "#29445B", fontSize: 11, marginTop: 3, textAlign: "center" },
   blocks: { width: "92%", justifyContent: "flex-end", alignItems: "center", gap: 5, paddingBottom: 6 },
   blockRow: { width: "100%", flexDirection: "row", justifyContent: "center", alignItems: "flex-end", gap: 7 },
-  block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "hidden", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "visible", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  blockSideFace: { position: "absolute", top: 3, bottom: -7, right: -8, width: 8, backgroundColor: "#263A3C", borderTopRightRadius: 3, borderBottomRightRadius: 3 },
+  blockBottomFace: { position: "absolute", left: 3, right: -7, bottom: -8, height: 8, backgroundColor: "#263A3C", borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   blockShine: { position: "absolute", top: 0, left: 0, right: 0, height: 6, backgroundColor: "#FFFFFF38" },
   blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.25, textAlign: "center" },
   decorPalmLeft: { position: "absolute", bottom: 42, left: 28, alignItems: "center" },
@@ -315,6 +318,7 @@ const styles = StyleSheet.create({
   viewSwitchButtons: { flexDirection: "row", padding: 3, borderRadius: 10, backgroundColor: "#142538D9", gap: 3 },
   viewButton: { overflow: "hidden", color: "#FFFFFFA8", fontSize: 9, fontWeight: "900", letterSpacing: 0.7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 7 },
   viewButtonActive: { color: "#142538", backgroundColor: "#F1B642" },
+  sideBlockRow: { marginBottom: 3 },
   hud: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#142538D9", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
   hudEyebrow: { color: "#F1B642", fontSize: 8, fontWeight: "900", letterSpacing: 1 },
   hudValue: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", lineHeight: 23 },
