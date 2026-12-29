@@ -197,11 +197,15 @@ export function game(level: Level, hero = 0, custom?: Look) {
       return time;
     },
     boost(i: number) {
-      if (flying || !shots || (i !== 0 && booster !== 0)) return false;
-      if (i === 0) {
+      if (flying || (i !== 0 && booster !== 0) || blocks.every(b => b.broken))
+        return false;
+      // At zero, a special shot includes its ball. Count it as purchased
+      // so it never earns an unused-ball reward.
+      if (i === 0 || shots === 0) {
         shots++;
         extra++;
-      } else booster = i;
+      }
+      if (i !== 0) booster = i;
       return true;
     },
     blocks,

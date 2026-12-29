@@ -28,6 +28,7 @@ type Props = {
   paused: boolean;
   onClear: (left: number) => void;
   onFail: () => void;
+  onReplay: () => void;
   onImpact: (m: TargetBlock["material"]) => void;
 };
 const clamp = (v: number, min: number, max: number) =>
@@ -38,6 +39,7 @@ export default function GameScene(props: Props) {
   latest.current = props;
   const [g] = useState(() => game(props.level, props.hero, props.custom?.look));
   const [shop, show] = useState<number | null>(null);
+  const [outOfBalls, setOutOfBalls] = useState(false);
   const traffic = useAudioPlayer(require("../../assets/audio/traffic.wav"));
   useEffect(() => {
     traffic.volume = 0.45;
@@ -72,7 +74,7 @@ export default function GameScene(props: Props) {
     if (
       transaction.current ||
       g.flying ||
-      g.shots === 0 ||
+      (!g.shots && !outOfBalls) ||
       props.coins < items[i].cost
     )
       return;
@@ -80,7 +82,11 @@ export default function GameScene(props: Props) {
     transaction.current = true;
     effect(pay);
     props.spend(items[i].cost);
-    if (i !== 0) selectMode("Aim");
+    if (outOfBalls) {
+      setOutOfBalls(false);
+      setBusy(false);
+    }
+    if (i !== 0 || outOfBalls) selectMode("Aim");
     showReceipt({ index: i, serial: ++serial.current });
     show(null);
     say(
@@ -125,7 +131,7 @@ export default function GameScene(props: Props) {
     combo: 0,
   }));
   const surface = useRef<View>(null);
-  s.locked = shop !== null || props.paused;
+  s.locked = outOfBalls || shop !== null || props.paused;
   function zoom(n: number) {
     s.zoom = clamp(n, 0.7, 2.6);
     zoomLabel(Math.round(s.zoom * 100));
@@ -342,7 +348,14 @@ export default function GameScene(props: Props) {
                     " CLEARED",
                 );
             }
-            if (g.blocks.every((b) => b.broken) || (!g.flying && !g.shots)) {
+            const cleared = g.blocks.every((b) => b.broken);
+            const empty = !g.flying && !g.shots;
+            if (!cleared && empty && items.some(it => latest.current.coins >= it.cost)) {
+              // Keep the settled board alive while the player decides.
+              transaction.current = false;
+              setOutOfBalls(true);
+              say("Out of balls!");
+            } else if (cleared || empty) {
               s.finished = true;
               setBusy(true);
             } else if (!g.flying) {
@@ -563,30 +576,35 @@ export default function GameScene(props: Props) {
           cost={items[receipt.index].cost}
         />
       )}
+      {outOfBalls && shop === null && (
+        <View style={styles.overlay}>
+          <Pop style={styles.offer}>
+            <Text style={letter(26)}>Out of balls! • {props.coins} coins</Text>
+            <Text style={letter(16, "#6e32a6")}>
+              Choose one more shot and keep your progress.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+              {items.map((item, i) => (
+                <View key={item.name}>
+                  {button(
+                    item.name + " • " + item.cost,
+                    () => show(i),
+                    [mint, blue, gold][i],
+                    16,
+                    props.coins < item.cost,
+                  )}
+                </View>
+              ))}
+            </View>
+            {button("Replay for free", props.onReplay, pink, 16)}
+          </Pop>
+        </View>
+      )}
       {shop !== null && (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              justifyContent: "center",
-              alignItems: "center",
-              backgroundColor: "#1c1049ab",
-            },
-          ]}
-        >
-          <Pop
-            style={{
-              borderRadius: 28,
-              borderWidth: 4,
-              borderColor: ink,
-              backgroundColor: "#fff4da",
-              padding: 17,
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
+        <View style={styles.overlay}>
+          <Pop style={styles.offer}>
             <Text style={letter(29)}>{items[shop].name}</Text>
-            <Text style={letter(17)}>{items[shop].desc}</Text>
+            <Text style={letter(17)}>{outOfBalls && shop !== 0 ? "Includes 1 ball • " : ""}{items[shop].desc}</Text>
             <Text style={letter(16, "#6e32a6")}>
               Wallet • {props.coins} coins
             </Text>
@@ -615,6 +633,22 @@ export default function GameScene(props: Props) {
   );
 }
 const styles = StyleSheet.create({
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#1c1049ab",
+  },
+  offer: {
+    borderRadius: 28,
+    borderWidth: 4,
+    borderColor: ink,
+    backgroundColor: "#fff4da",
+    padding: 12,
+    alignItems: "center",
+    gap: 7,
+    maxWidth: "98%",
+  },
   lens: {
     paddingHorizontal: 9,
     minWidth: 36,

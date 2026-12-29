@@ -70,3 +70,20 @@ for (const [i, a] of [4, 11, 6].entries()) {
   if (government.blocks[0].hp !== 2 - i)
     throw Error("Concrete lost incorrect HP");
 }
+
+// A paid continuation supplies exactly one shot without rebuilding the level.
+for (const i of [0, 1, 2]) {
+  const round = game(LEVELS[0]);
+  while (round.shots) finishShot(round, 5, 15);
+  const target = round.blocks[0];
+  target.hp = 1;
+  if (!round.boost(i) || round.shots !== 1 || round.extra !== 1 ||
+      round.booster !== i || round.blocks[0] !== target || target.hp !== 1)
+    throw Error("Failed to continue with booster " + i);
+  round.shoot({ angle: 5, power: 15 });
+  if (!round.flying || round.boost(i)) throw Error("Purchase during flight");
+  for (let n = 0; round.flying && n < 900; n++) round.step();
+  if (round.flying || Number(round.shots) || round.booster || !round.boost(i))
+    throw Error("Failed to offer another shot after a miss");
+}
+if (perfect.boost(1)) throw Error("Offered continuation after a win");

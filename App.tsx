@@ -574,6 +574,7 @@ export default function App() {
             paused={paused}
             onClear={clear}
             onFail={fail}
+            onReplay={() => start(levelId)}
             onImpact={(material) => {
               playSfx(impacts[material]);
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
@@ -665,7 +666,7 @@ export default function App() {
               </>
             ) : (
               <Text style={letter(16)}>
-                Try a lower angle to hit the supports.
+                Not enough coins ({save.coins}) • Replay for free.
               </Text>
             )}
             <View style={styles.row}>
