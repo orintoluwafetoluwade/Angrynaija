@@ -1,3 +1,5 @@
+import { useFonts } from "expo-font";
+import { ink, pink, gold, mint, lilac, blue, letter, button } from "./src/ui";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -5,7 +7,7 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   StatusBar,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -31,7 +33,6 @@ const initial: Save = {
   cleared: [],
   badges: [],
 };
-const W = Dimensions.get("window").width;
 export default function App() {
   const [save, setSave] = useState<Save>(initial),
     [ready, setReady] = useState(false),
@@ -110,6 +111,7 @@ export default function App() {
     if (ready) AsyncStorage.setItem(KEY, JSON.stringify(save)).catch(() => {});
   }, [save, ready]);
   const start = (id: number) => {
+    setAudioStarted(true);
     setGameInstance((v) => v + 1);
     setLevelId(id);
     setWon(false);
@@ -146,7 +148,7 @@ export default function App() {
       newBadges.push("NAIJA CHAMPION");
     const totalStars =
       Object.values(save.stars).reduce((sum, value) => sum + value, 0) +
-      earnedStars;
+      Math.max(0, earnedStars - (save.stars[levelId] || 0));
     if (totalStars >= 15 && !save.badges.includes("STAR COLLECTOR"))
       newBadges.push("STAR COLLECTOR");
     setResultReward({
@@ -171,659 +173,471 @@ export default function App() {
       () => {},
     );
   };
-  if (!ready)
-    return (
-      <View style={styles.loading}>
-        <Text style={styles.brand}>ANGRY NAIJA</Text>
-        <Text style={styles.muted}>Getting the game ready…</Text>
-      </View>
-    );
+  const [loaded, fontError] = useFonts({
+    Lilita: require("@expo-google-fonts/lilita-one/400Regular/LilitaOne_400Regular.ttf"),
+  });
+  const { width: w, height: h } = useWindowDimensions();
+  const unit = Math.min(h, w * 0.55),
+    t = unit / 400;
+  const colors = [gold, mint, pink, blue, lilac];
+  const home = () => {
+    setPaused(false);
+    setScreen("home");
+  };
+  const sound = () => {
+    setAudioStarted(true);
+    setMusicEnabled(!musicEnabled);
+  };
+  const stage = (n: number) => String(n).padStart(2, "0");
+  if (!ready || (!loaded && !fontError)) return <View style={styles.root} />;
   return (
     <View style={styles.root}>
       <StatusBar hidden />
-      {screen === "home" && (
-        <View style={styles.home}>
-          <View style={styles.sun} />
-          <Text style={styles.kicker}>AN ARCADE PUZZLE ADVENTURE</Text>
-          <Text style={styles.logo}>
-            ANGRY{"\n"}
-            <Text style={styles.logoAccent}>NAIJA</Text>
-          </Text>
-          <Text style={styles.tagline}>
-            Knock down the problems. Build a better tomorrow.
-          </Text>
-          <View style={styles.homeArt}>
-            <View style={styles.homeBlock}>
-              <Text style={styles.homeBlockText}>NO FOOD</Text>
-            </View>
-            <View style={[styles.homeBlock, styles.homeBlock2]}>
-              <Text style={styles.homeBlockText}>NO POWER</Text>
-            </View>
-            <View style={[styles.homeBlock, styles.homeBlock3]}>
-              <Text style={styles.homeBlockText}>NO JOBS</Text>
-            </View>
-            <Text style={styles.ballArt}>●</Text>
-          </View>
-          {pill(
-            "PLAY NOW",
-            () => {
-              setAudioStarted(true);
-              setScreen("levels");
-            },
-            true,
-          )}
+      {screen !== "game" && (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <View
             style={{
-              flexDirection: "row",
-              gap: 10,
-              marginTop: 12,
-              alignSelf: "flex-start",
+              position: "absolute",
+              right: "10%",
+              top: "8%",
+              width: unit * 0.59,
+              height: unit * 0.59,
+              borderRadius: 500,
+              backgroundColor: "#fff082",
+              borderColor: "#ffffff55",
+              borderWidth: 12,
             }}
-          >
-            {pill("★ REWARDS  " + save.coins + " COINS", () =>
-              setScreen("rewards"),
-            )}
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              gap: 10,
-              marginTop: 12,
-              alignSelf: "flex-start",
-            }}
-          >
-            {pill("♫ MUSIC " + (musicEnabled ? "ON" : "OFF"), () => {
-              setAudioStarted(true);
-              setMusicEnabled((v) => !v);
-            })}
-            {pill("♪ SFX " + (soundEnabled ? "ON" : "OFF"), () =>
-              setSoundEnabled((v) => !v),
-            )}
-          </View>
-          <Text style={styles.footer}>
-            10 CHALLENGES • OFFLINE PLAY • LOCAL SAVES
-          </Text>
-        </View>
-      )}
-      {screen === "levels" && (
-        <View style={styles.levelScreen}>
-          <View style={styles.topRow}>
-            <Text style={styles.sectionTitle}>CHOOSE YOUR CHALLENGE</Text>
-            {pill("♫ " + (musicEnabled ? "ON" : "OFF"), () => {
-              setAudioStarted(true);
-              setMusicEnabled((v) => !v);
-            })}
-            {pill("♪ " + (soundEnabled ? "SFX ON" : "SFX OFF"), () =>
-              setSoundEnabled((v) => !v),
-            )}
-            {pill("← BACK", () => setScreen("home"))}
-          </View>
-          <Text style={styles.muted}>
-            Clear each structure to unlock the next level. • ★ {save.coins}{" "}
-            WAHALA COINS
-          </Text>
-          <ScrollView contentContainerStyle={styles.levelGrid}>
-            {LEVELS.map((l) => (
-              <Pressable
-                key={l.id}
-                disabled={l.id > save.unlocked}
-                onPress={() => start(l.id)}
-                style={[
-                  styles.levelCard,
-                  l.id > save.unlocked && styles.locked,
-                ]}
-              >
-                <Text style={styles.levelNum}>
-                  LEVEL {String(l.id).padStart(2, "0")}
-                </Text>
-                <Text style={styles.levelName}>{l.title}</Text>
-                <Text style={styles.levelStars}>
-                  {"★".repeat(save.stars[l.id] || 0)}
-                  {"☆".repeat(3 - (save.stars[l.id] || 0))}
-                </Text>
-                {l.id > save.unlocked && (
-                  <Text style={styles.lockText}>LOCKED</Text>
-                )}
-              </Pressable>
-            ))}
-          </ScrollView>
-          <Text style={styles.footer}>
-            YOUR PROGRESS IS SAVED ON THIS DEVICE
-          </Text>
-        </View>
-      )}
-      {screen === "rewards" && (
-        <View style={styles.rewardScreen}>
-          <View style={styles.topRow}>
-            <Text style={styles.sectionTitle}>YOUR REWARDS</Text>
-            {pill("← BACK", () => setScreen("home"))}
-          </View>
-          <View style={styles.wallet}>
-            <Text style={styles.walletLabel}>WAHALA COINS</Text>
-            <Text style={styles.walletValue}>★ {save.coins}</Text>
-            <Text style={styles.muted}>
-              Earn coins by completing challenges and reaching milestones.
-            </Text>
-          </View>
-          <Text style={styles.rewardHeading}>ACHIEVEMENTS</Text>
-          <View style={styles.badgeGrid}>
-            {[
-              {
-                id: "FIRST WIN",
-                desc: "Complete your first challenge",
-                icon: "🏁",
-              },
-              {
-                id: "HALFWAY HERO",
-                desc: "Complete five challenges",
-                icon: "🌟",
-              },
-              {
-                id: "STAR COLLECTOR",
-                desc: "Earn fifteen level stars",
-                icon: "⭐",
-              },
-              {
-                id: "NAIJA CHAMPION",
-                desc: "Complete all ten challenges",
-                icon: "🏆",
-              },
-            ].map((b) => (
+          />
+          {Array.from({ length: 21 }, (_, i) => (
+            <View
+              key={i}
+              style={{
+                position: "absolute",
+                left: (i * w) / 20 - 10,
+                bottom: -22,
+                width: w * 0.06,
+                height: h * (0.19 + 0.15 * Math.sin(17 * i)),
+                borderRadius: 11,
+                backgroundColor: i % 2 ? "#1eaccc" : "#29c6cf",
+              }}
+            >
               <View
-                key={b.id}
-                style={[
-                  styles.badgeCard,
-                  !save.badges.includes(b.id) && styles.badgeLocked,
-                ]}
+                style={{
+                  margin: 9,
+                  height: 9,
+                  borderRadius: 4,
+                  backgroundColor: "#96e6de",
+                }}
+              />
+            </View>
+          ))}
+          {[0, 1, 2, 3].map((i) => (
+            <View
+              key={i}
+              style={{
+                position: "absolute",
+                width: w * 0.55,
+                height: h * 0.48,
+                bottom: -h * (0.27 + (i % 2) * 0.06),
+                left: w * (i * 0.32 - 0.23),
+                borderRadius: 400,
+                backgroundColor: i % 2 ? "#04b897" : "#55e59a",
+              }}
+            />
+          ))}
+          {Array.from({ length: 13 }, (_, i) => (
+            <Text
+              key={i}
+              style={[
+                letter(14 + (i % 4) * 6, "#ffffffa8"),
+                {
+                  position: "absolute",
+                  left: (((i * 7) % 13) * w) / 13,
+                  top: (((i * 3) % 11) * h) / 14,
+                },
+              ]}
+            >
+              ✦
+            </Text>
+          ))}
+        </View>
+      )}
+      {screen === "home" && (
+        <>
+          <View
+            style={[styles.row, { position: "absolute", top: 10, right: 20 }]}
+          >
+            {button(musicEnabled ? "Music on" : "Music off", sound, lilac, 15)}
+            {button(
+              soundEnabled ? "SFX on" : "SFX off",
+              () => setSoundEnabled(!soundEnabled),
+              blue,
+              15,
+            )}
+          </View>
+          <View style={[styles.row, { flex: 1, gap: w * 0.09 }]}>
+            <View style={styles.center}>
+              <View
+                style={{
+                  transform: [{ rotate: "-6deg" }],
+                  marginBottom: 14 * t,
+                }}
               >
-                <Text style={styles.badgeIcon}>
-                  {save.badges.includes(b.id) ? b.icon : "🔒"}
-                </Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.badgeTitle}>{b.id}</Text>
-                  <Text style={styles.badgeDesc}>{b.desc}</Text>
-                </View>
-                <Text style={styles.badgeState}>
-                  {save.badges.includes(b.id) ? "EARNED" : "LOCKED"}
-                </Text>
+                {["ANGRY", "NAIJA"].map((v, i) => (
+                  <View key={v} style={{ height: t * 82 }}>
+                    {[
+                      [0, 6],
+                      [4, 2],
+                      [-4, 2],
+                      [0, -3],
+                      [0, 0],
+                    ].map(([x, y], j) => (
+                      <Text
+                        key={j}
+                        style={[
+                          letter(
+                            91 * t,
+                            j === 4 ? (i ? gold : "#fff9db") : ink,
+                          ),
+                          {
+                            lineHeight: 99 * t,
+                            position: j === 4 ? "relative" : "absolute",
+                            left: x,
+                            top: y,
+                            letterSpacing: -2,
+                          },
+                        ]}
+                      >
+                        {v}
+                      </Text>
+                    ))}
+                  </View>
+                ))}
               </View>
-            ))}
-          </View>
-          <Text style={styles.rewardHeading}>LEVEL RECORDS</Text>
-          <Text style={styles.muted}>
-            {save.cleared.length}/10 challenges cleared •{" "}
-            {Object.values(save.stars).reduce((a, b) => a + b, 0)} stars earned
-          </Text>
-          <View style={styles.records}>
-            {LEVELS.filter((l) => save.best[l.id]).map((l) => (
-              <View key={l.id} style={styles.recordRow}>
-                <Text style={styles.recordLevel}>
-                  LEVEL {String(l.id).padStart(2, "0")} · {l.title}
-                </Text>
-                <Text style={styles.recordScore}>
-                  {save.best[l.id].toLocaleString()} PTS
-                </Text>
+              <Text style={letter(17 * t)}>Knock down the wahala!</Text>
+              {button("PLAY   ▶", () => start(save.unlocked), gold, 26 * t)}
+              <View style={styles.row}>
+                {button("Levels", () => setScreen("levels"), mint)}
+                {button("Rewards", () => setScreen("rewards"), pink)}
               </View>
-            ))}
+            </View>
+            <Mascot size={unit * 0.55} />
           </View>
-          {pill("BACK TO LEVELS", () => setScreen("levels"), true)}
+        </>
+      )}
+      {(screen === "levels" || screen === "rewards") && (
+        <View
+          style={{ flex: 1, paddingHorizontal: w * 0.04, paddingVertical: 10 }}
+        >
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            {button("‹ Home", home, lilac)}
+            <Text style={letter(32 * t)}>
+              {screen === "levels" ? "Pick a challenge" : "Trophy room"}
+            </Text>
+            {button(
+              "★  " + save.coins,
+              () => setScreen(screen === "levels" ? "rewards" : "levels"),
+              gold,
+            )}
+          </View>
+          <ScrollView
+            contentContainerStyle={[
+              styles.row,
+              { flexWrap: "wrap", paddingVertical: 12, gap: 8 },
+            ]}
+          >
+            {screen === "levels"
+              ? LEVELS.map((l, i) => {
+                  const locked = l.id > save.unlocked;
+                  return (
+                    <Pressable
+                      key={i}
+                      disabled={locked}
+                      onPress={() => start(l.id)}
+                      style={[
+                        styles.card,
+                        {
+                          width: "18%",
+                          paddingHorizontal: 5,
+                          height: Math.max(102, unit * 0.33),
+                          backgroundColor: locked
+                            ? [
+                                "#ffe6a1",
+                                "#aeffe9",
+                                "#ffc7d8",
+                                "#bbecff",
+                                "#e1cbff",
+                              ][i % 5]
+                            : colors[i % 5],
+                        },
+                      ]}
+                    >
+                      <Text style={letter(25 * t, locked ? "#74659a" : ink)}>
+                        {stage(l.id)}
+                      </Text>
+                      <Text style={letter(Math.min(16, w / 58))}>
+                        {l.title}
+                      </Text>
+                      <Text style={letter(14, locked ? "#756991" : "#713184")}>
+                        {locked
+                          ? "Locked"
+                          : "★".repeat(save.stars[l.id] || 0) +
+                            "☆".repeat(3 - (save.stars[l.id] || 0))}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              : [
+                  "FIRST WIN",
+                  "HALFWAY HERO",
+                  "NAIJA CHAMPION",
+                  "STAR COLLECTOR",
+                ].map((b, i) => (
+                  <View
+                    key={b}
+                    style={[
+                      styles.card,
+                      {
+                        width: "44%",
+                        height: unit * 0.32,
+                        backgroundColor: colors[i],
+                      },
+                    ]}
+                  >
+                    <Text style={letter(21 * t)}>
+                      {save.badges.includes(b) ? "★ " : ""}
+                      {b}
+                    </Text>
+                    <Text style={letter(16 * t)}>
+                      {save.badges.includes(b)
+                        ? "Earned!"
+                        : [
+                            "Clear one level",
+                            "Clear five levels",
+                            "Clear all ten levels",
+                            "Earn 15 stars",
+                          ][i]}
+                    </Text>
+                  </View>
+                ))}
+          </ScrollView>
         </View>
       )}
       {screen === "game" && (
-        <View style={styles.game}>
-          <View style={styles.gameTop}>
-            <View>
-              <Text style={styles.levelEyebrow}>
-                LEVEL {String(active.id).padStart(2, "0")}
-              </Text>
-              <Text style={styles.gameTitle}>{active.title}</Text>
-            </View>
-            <Text numberOfLines={2} style={[styles.bottomTip, { flex: 1 }]}>
+        <View style={{ flex: 1, backgroundColor: ink, paddingHorizontal: 8 }}>
+          <View style={[styles.row, { height: 53, paddingHorizontal: 6 }]}>
+            <Text style={letter(20, gold)}>{stage(levelId)}</Text>
+            <Text style={letter(18, "white")}>{active.title}</Text>
+            <Text
+              numberOfLines={2}
+              style={[letter(13, "#bcecff"), { flex: 1 }]}
+            >
               {active.subtitle}
             </Text>
-            {pill("↻", () => start(levelId))}
-            {pill("♫", () => {
-              setAudioStarted(true);
-              setMusicEnabled((v) => !v);
-            })}
-            {pill("♪", () => setSoundEnabled((v) => !v))}
-            {pill(paused ? "RESUME" : "PAUSE", () => setPaused(!paused))}
+            {button("↻", () => start(levelId), mint, 18)}
+            {button("Pause", () => setPaused(true), gold)}
           </View>
-          <View style={styles.sceneWrap}>
-            <GameScene
-              key={gameInstance}
-              level={active}
-              paused={paused}
-              onClear={clear}
-              onFail={fail}
-              onImpact={(material) => {
-                playSfx(impacts[material]);
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                  () => {},
-                );
-              }}
-            />
-            {paused && (
-              <View style={styles.pauseOverlay}>
-                <Text style={styles.pauseTitle}>PAUSED</Text>
-                {pill("RESUME", () => setPaused(false), true)}
-                {pill("RESTART LEVEL", () => start(levelId))}
-                {pill("LEVELS", () => setScreen("levels"))}
+          <GameScene
+            key={gameInstance}
+            level={active}
+            paused={paused}
+            onClear={clear}
+            onFail={fail}
+            onImpact={(material) => {
+              playSfx(impacts[material]);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                () => {},
+              );
+            }}
+          />
+          {paused && (
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                styles.center,
+                { backgroundColor: "#251247b8" },
+              ]}
+            >
+              <View style={[styles.card, { padding: 18, gap: 12 }]}>
+                <Text style={letter(32)}>Time out!</Text>
+                <View style={styles.row}>
+                  {button(
+                    musicEnabled ? "Music on" : "Music off",
+                    sound,
+                    lilac,
+                  )}
+                  {button(
+                    soundEnabled ? "SFX on" : "SFX off",
+                    () => setSoundEnabled(!soundEnabled),
+                    blue,
+                  )}
+                </View>
+                <View style={styles.row}>
+                  {button("Home", home, pink)}
+                  {button("Restart", () => start(levelId), gold)}
+                  {button("Resume", () => setPaused(false))}
+                </View>
               </View>
-            )}
-          </View>
+            </View>
+          )}
         </View>
       )}
       {screen === "result" && (
-        <View style={styles.result}>
-          {won ? (
-            <>
-              <Text style={styles.resultKicker}>CHALLENGE CLEARED</Text>
-              <Text style={styles.resultTitle}>NICE ONE!</Text>
-              <Text style={styles.resultStars}>
-                {"★".repeat(resultReward?.stars || 1)}
-                {"☆".repeat(3 - (resultReward?.stars || 1))}
-              </Text>
-              <Text style={styles.resultDesc}>
-                {active.title} structure knocked down.
-              </Text>
-              <Text style={styles.resultStat}>
-                SCORE {resultReward?.score || 0} • +{resultReward?.coins || 0}{" "}
-                WAHALA COINS
-              </Text>
-              {resultReward?.badges.map((b) => (
-                <Text key={b} style={styles.newBadge}>
-                  🏆 NEW BADGE: {b}
+        <View style={[styles.center, { flex: 1 }]}>
+          <View style={[styles.card, { padding: 18, gap: 6 }]}>
+            <Text style={letter(19)}>{active.title}</Text>
+            <Text style={letter(45 * t, "#7f36c6")}>
+              {won ? "Nice one!" : "Out of shots!"}
+            </Text>
+            {won && resultReward ? (
+              <>
+                <Text style={letter(38 * t, "#f69610")}>
+                  {"★".repeat(resultReward.stars)}
                 </Text>
-              ))}
-              <Text style={styles.resultDesc}>
-                {resultReward?.shotsLeft || 0} unused shots · efficiency bonus
-                included
+                <Text style={letter(19)}>
+                  Score {resultReward.score} • +{resultReward.coins} coins
+                </Text>
+                {resultReward.badges.length > 0 && (
+                  <Text style={letter(14, "#087964")}>
+                    {resultReward.badges.join("  •  ")}
+                  </Text>
+                )}
+              </>
+            ) : (
+              <Text style={letter(16)}>
+                Try a lower angle to hit the supports.
               </Text>
-              <Text style={styles.resultDesc}>
-                Level progress saved on this device.
-              </Text>
-              {pill(
-                levelId < 10 ? "NEXT LEVEL" : "PLAY AGAIN",
-                () => start(levelId < 10 ? levelId + 1 : 1),
-                true,
-              )}
-            </>
-          ) : (
-            <>
-              <Text style={styles.resultKicker}>OUT OF SHOTS</Text>
-              <Text style={styles.resultTitle}>TRY AGAIN</Text>
-              <Text style={styles.resultDesc}>
-                There are still issues standing. Give this challenge another go.
-              </Text>
-              {pill("RETRY LEVEL", () => start(levelId), true)}
-            </>
-          )}
-          {pill("LEVEL SELECT", () => setScreen("levels"))}
+            )}
+            <View style={styles.row}>
+              {button("Levels", () => setScreen("levels"), lilac)}
+              {button("Replay", () => start(levelId), pink)}
+              {won &&
+                button(
+                  levelId < 10 ? "Next level" : "Home",
+                  levelId < 10 ? () => start(levelId + 1) : home,
+                  gold,
+                )}
+            </View>
+          </View>
         </View>
       )}
     </View>
   );
 }
-function pill(label: string, onPress: () => void, primary = false) {
+function Mascot({ size: d }: { size: number }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.button, primary && styles.primary]}
-    >
-      <Text style={[styles.buttonText, primary && styles.primaryText]}>
-        {label}
+    <View style={{ transform: [{ rotate: "9deg" }], marginTop: 30 }}>
+      <View
+        style={{
+          width: d,
+          height: d,
+          backgroundColor: "#09cc91",
+          borderRadius: d,
+          borderColor: ink,
+          borderWidth: 6,
+          borderBottomWidth: 14,
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ height: "31%", backgroundColor: "#6df2ab" }} />
+        <View style={{ height: "35%", backgroundColor: "#fff9dd" }} />
+        <View
+          style={{
+            position: "absolute",
+            top: "32%",
+            left: "13%",
+            flexDirection: "row",
+          }}
+        >
+          {[-1, 1].map((a) => (
+            <View
+              key={a}
+              style={{
+                width: d * 0.32,
+                height: d * 0.31,
+                borderRadius: d,
+                backgroundColor: "white",
+                borderWidth: 4,
+                borderColor: ink,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <View
+                style={{
+                  width: d * 0.13,
+                  height: d * 0.17,
+                  borderRadius: d,
+                  backgroundColor: ink,
+                  left: -a * d * 0.038,
+                }}
+              >
+                <View
+                  style={{
+                    margin: 4,
+                    height: d * 0.048,
+                    width: d * 0.048,
+                    borderRadius: d,
+                    backgroundColor: "white",
+                  }}
+                />
+              </View>
+              <View
+                style={{
+                  position: "absolute",
+                  top: -3,
+                  width: d * 0.37,
+                  height: d * 0.082,
+                  borderRadius: d,
+                  backgroundColor: ink,
+                  transform: [{ rotate: -a * 21 + "deg" }],
+                }}
+              />
+            </View>
+          ))}
+        </View>
+        <View
+          style={{
+            position: "absolute",
+            bottom: "12%",
+            left: "38%",
+            width: "24%",
+            height: "13%",
+            backgroundColor: ink,
+            borderBottomLeftRadius: 50,
+            borderBottomRightRadius: 50,
+            transform: [{ rotate: "-9deg" }],
+          }}
+        />
+      </View>
+      <Text
+        style={[
+          letter(d * 0.35, "white"),
+          { position: "absolute", top: -d * 0.14, left: -d * 0.05 },
+        ]}
+      >
+        ✦
       </Text>
-    </Pressable>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#101A27" },
-  rewardScreen: {
-    flex: 1,
-    paddingHorizontal: 26,
-    paddingTop: 24,
-    paddingBottom: 18,
-    backgroundColor: "#122238",
-  },
-  wallet: {
-    backgroundColor: "#1C3046",
-    borderRadius: 18,
-    padding: 22,
-    marginTop: 22,
-    borderWidth: 1,
-    borderColor: "#43566B",
-  },
-  walletLabel: {
-    color: "#E5B34A",
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 2,
-  },
-  walletValue: {
-    color: "#F7C65B",
-    fontSize: 42,
-    fontWeight: "900",
-    marginTop: 5,
-  },
-  rewardHeading: {
-    color: "#F5F0E7",
-    fontSize: 15,
-    fontWeight: "900",
-    letterSpacing: 1.5,
-    marginTop: 22,
-    marginBottom: 10,
-  },
-  badgeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  badgeCard: {
-    width: "31%",
-    minWidth: 180,
-    backgroundColor: "#20364C",
-    borderRadius: 12,
-    padding: 12,
+  root: { flex: 1, backgroundColor: "#52d9fa", overflow: "hidden" },
+  row: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 8,
-    borderWidth: 1,
-    borderColor: "#52677A",
   },
-  badgeLocked: { opacity: 0.48 },
-  badgeIcon: { fontSize: 24 },
-  badgeTitle: { color: "#F5F0E7", fontWeight: "900", fontSize: 10 },
-  badgeDesc: { color: "#A9B7C7", fontSize: 9, marginTop: 4 },
-  badgeState: { color: "#F1B642", fontSize: 8, fontWeight: "900" },
-  records: { marginTop: 8, gap: 6, maxHeight: 105 },
-  recordRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#1C3046",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  recordLevel: { color: "#D6E0E9", fontSize: 10, fontWeight: "700" },
-  recordScore: { color: "#F1B642", fontSize: 10, fontWeight: "900" },
-  newBadge: { color: "#F6CB67", fontSize: 11, fontWeight: "900", marginTop: 8 },
-  loading: {
-    flex: 1,
-    backgroundColor: "#101A27",
+  center: { alignItems: "center", justifyContent: "center", gap: 8 },
+  card: {
+    borderRadius: 28,
+    borderWidth: 3,
+    borderBottomWidth: 7,
+    borderColor: ink,
     alignItems: "center",
     justifyContent: "center",
-  },
-  brand: {
-    color: "#F4B942",
-    fontWeight: "900",
-    fontSize: 24,
-    letterSpacing: 4,
-  },
-  muted: { color: "#A9B7C7", fontSize: 13, marginTop: 8 },
-  home: {
-    flex: 1,
-    backgroundColor: "#122238",
-    paddingHorizontal: 32,
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  sun: {
-    position: "absolute",
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: "#F2B84B",
-    opacity: 0.13,
-    right: -80,
-    top: -90,
-  },
-  kicker: {
-    color: "#E5B34A",
-    fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 3,
-  },
-  logo: {
-    color: "#F5F0E7",
-    fontSize: 64,
-    fontWeight: "900",
-    lineHeight: 61,
-    letterSpacing: -3,
-    marginTop: 10,
-  },
-  logoAccent: { color: "#F1B642" },
-  tagline: { color: "#C8D2DF", fontSize: 15, marginTop: 10, maxWidth: 360 },
-  homeArt: {
-    position: "absolute",
-    right: 42,
-    top: "25%",
-    width: W * 0.38,
-    height: 200,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  homeBlock: {
-    width: 126,
-    height: 48,
-    backgroundColor: "#D77D42",
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    transform: [{ rotate: "-8deg" }],
-    borderWidth: 2,
-    borderColor: "#F4C28E",
-  },
-  homeBlock2: {
-    backgroundColor: "#438EB1",
-    marginTop: 5,
-    transform: [{ rotate: "5deg" }],
-  },
-  homeBlock3: {
-    backgroundColor: "#9B6C9E",
-    marginTop: 5,
-    transform: [{ rotate: "-3deg" }],
-  },
-  homeBlockText: {
-    fontWeight: "900",
-    fontSize: 13,
-    color: "white",
-    letterSpacing: 1,
-  },
-  ballArt: {
-    fontSize: 44,
-    color: "#F4B942",
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-  },
-  button: {
-    backgroundColor: "#25374C",
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#3D536A",
-  },
-  primary: {
-    backgroundColor: "#F1B642",
-    borderColor: "#F1B642",
-    alignSelf: "flex-start",
-    paddingHorizontal: 34,
-    marginTop: 22,
-  },
-  buttonText: {
-    color: "#F2F5F8",
-    fontWeight: "900",
-    fontSize: 11,
-    letterSpacing: 1,
-  },
-  primaryText: { color: "#182435", fontSize: 13 },
-  footer: {
-    color: "#718398",
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.7,
-    marginTop: 28,
-  },
-  levelScreen: {
-    flex: 1,
-    paddingHorizontal: 26,
-    paddingTop: 20,
-    paddingBottom: 16,
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#F5F0E7",
-    letterSpacing: -0.5,
-  },
-  levelGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 24 },
-  levelCard: {
-    width: "18.5%",
-    minWidth: 125,
-    backgroundColor: "#1C2D40",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#34485D",
-    padding: 13,
-    minHeight: 106,
-  },
-  locked: { opacity: 0.38 },
-  levelNum: {
-    fontSize: 9,
-    color: "#E7B54C",
-    fontWeight: "900",
-    letterSpacing: 1.4,
-  },
-  levelName: {
-    fontSize: 15,
-    color: "#F6F2E9",
-    fontWeight: "900",
-    marginTop: 8,
-  },
-  levelStars: { color: "#F1B642", fontSize: 15, marginTop: 8 },
-  lockText: {
-    position: "absolute",
-    right: 10,
-    top: 10,
-    fontSize: 8,
-    color: "#A9B7C7",
-    fontWeight: "900",
-  },
-  game: { flex: 1, backgroundColor: "#101A27" },
-  gameTop: {
-    height: 54,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  levelEyebrow: {
-    fontSize: 9,
-    color: "#F0B746",
-    fontWeight: "900",
-    letterSpacing: 1.5,
-  },
-  gameTitle: { fontSize: 19, color: "#F6F0E5", fontWeight: "900" },
-  ballCounter: { marginLeft: "auto", alignItems: "center", marginRight: 8 },
-  ballCount: { color: "#F4B942", fontSize: 25, fontWeight: "900" },
-  ballCaption: {
-    fontSize: 8,
-    color: "#9BAFC2",
-    fontWeight: "900",
-    letterSpacing: 1,
-  },
-  sceneWrap: { flex: 1, overflow: "hidden" },
-  objective: {
-    position: "absolute",
-    top: 10,
-    left: 14,
-    backgroundColor: "#142538D9",
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 10,
-    maxWidth: 260,
-  },
-  objectiveTitle: {
-    color: "#F0B746",
-    fontSize: 8,
-    fontWeight: "900",
-    letterSpacing: 1.5,
-  },
-  objectiveText: {
-    color: "#F6F2E9",
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 3,
-  },
-  dragHint: {
-    position: "absolute",
-    bottom: 9,
-    left: 0,
-    right: 0,
-    alignItems: "center",
-  },
-  dragHintText: {
-    color: "#142538",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 1.4,
-    backgroundColor: "#FFFFFFB8",
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  gameBottom: {
-    height: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-  },
-  bottomTip: { fontSize: 10, color: "#9FB0C0" },
-  pauseOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#0C1726DD",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-  },
-  pauseTitle: {
-    fontSize: 32,
-    color: "#F5F0E7",
-    fontWeight: "900",
-    marginBottom: 8,
-  },
-  result: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#122238",
-  },
-  resultKicker: {
-    color: "#E5B34A",
-    fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 3,
-  },
-  resultTitle: {
-    color: "#F5F0E7",
-    fontSize: 54,
-    fontWeight: "900",
-    marginTop: 8,
-  },
-  resultStars: { color: "#F1B642", fontSize: 38, marginTop: 10 },
-  resultDesc: { color: "#B7C5D4", fontSize: 14, marginTop: 10 },
-  resultStat: {
-    color: "#F1B642",
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 2,
-    marginTop: 14,
+    backgroundColor: "#fff5d3",
+    gap: 4,
   },
 });

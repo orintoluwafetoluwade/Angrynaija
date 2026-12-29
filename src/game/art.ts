@@ -1,3 +1,4 @@
+import bus from "./danfo.json";
 import * as T from "three";
 import { COLORS, Level } from "../data/levels";
 import { Aim, Game, trajectory } from "./physics";
@@ -75,8 +76,21 @@ export function street(scene: T.Scene, l: Level, q: number) {
     0xf55e35, 0x00a7b2, 0xeeb530, 0xef6677, 0x198676, 0x655595, 0xf18126,
     0x177ea6, 0x845791, 0xdc5036,
   ][l.id - 1];
-  scene.background = new T.Color(l.sky);
-  scene.fog = new T.Fog(l.sky, 18.7, 34);
+  scene.background = new T.Color(
+    [
+      l.sky,
+      "#48d8e5",
+      "#8acbff",
+      "#ffa9a1",
+      "#fcbb79",
+      "#7669be",
+      "#ff9580",
+      "#5773ad",
+      "#4abfff",
+      "#ffa348",
+    ][l.id - 1],
+  );
+  scene.fog = new T.Fog(scene.background, 18.7, 34);
   p(0xb2774c, 0, -0.66, 0, 70, 1, 40);
   p(0xffca80, 0, -0.09, 0, 70, 0.18, 2.6);
   p(0x556274, 0, -0.08, -3, 70, 0.15, 3.5);
@@ -149,22 +163,138 @@ export function street(scene: T.Scene, l: Level, q: number) {
   }
   // Lagos danfo with black stripes and split windows
   const x = -2.6 + (l.id % 4);
-  p(gold, x, 0.79, -4, 3.45, 1.24, 1.32);
-  p(cream, x, 1.44, -4, 3.5, 0.1, 1.38);
-  for (let i = -2; i <= 2; i++)
-    p(ink, x + i * 0.65, 1.07, -3.32, 0.56, 0.51, 0.06);
-  for (const y of [0.48, 0.61]) p(ink, x, y, -3.31, 3.45, 0.068, 0.06);
-  for (const a of [-1, 1]) {
-    p(ink, x + a * 1.05, 0.31, -3.31, 0.65, 0.65, 0.3, 0, 1);
-    p(cream, x + a * 1.05, 0.31, -3.16, 0.3, 0.3, 0.07, 0, 1);
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(bus.vertices, 3));
+  const paint = new Float32Array(bus.vertices.length);
+  const color = new T.Color();
+  bus.colors.forEach((c, i) => {
+    color.set(c === gold && l.id === 4 ? cream : c);
+    for (let j = 0; j < 3; j++) color.toArray(paint, i * 9 + j * 3);
+  });
+  geo.setAttribute("color", new T.BufferAttribute(paint, 3));
+  geo.computeVertexNormals();
+  const van = new T.Mesh(
+    geo,
+    new T.MeshStandardMaterial({ vertexColors: true }),
+  );
+  van.position.set(x, 0, -4);
+  van.rotation.y = -0.16;
+  van.castShadow = van.receiveShadow = true;
+  scene.add(van);
+  p(0x414057, x, 0.012, -4, 4, 0.03, 1.8, 0, 1);
+  for (const k of [-1, 1]) {
+    const px = 4.5 * k;
+    switch (l.id) {
+      case 1: // Traffic cones
+        for (const a of [-0.32, 0.32]) {
+          p(ink, px + a, 0.07, -2, 0.44, 0.12, 0.44);
+          for (let n = 0; n < 4; n++)
+            p(
+              n === 2 ? cream : 0xff5b20,
+              px + a,
+              0.18 + n * 0.12,
+              -2,
+              0.34 - n * 0.068,
+              0.13,
+              0.34 - n * 0.068,
+              0,
+              2,
+            );
+        }
+        break;
+      case 2:
+        for (const a of [-0.42, 0.42]) p(ink, px + a, 1.35, -5, 0.1, 2.7, 0.1);
+        p(ink, px, 2.63, -5, 1.6, 0.13, 1.5);
+        for (let n = 0; n < 6; n++)
+          p(
+            n % 2 ? 0x126cce : 0x29bbff,
+            px,
+            2.8 + 0.19 * n,
+            -5,
+            1.28,
+            0.17,
+            1.28,
+            0,
+            2,
+          );
+        break;
+      case 3:
+      case 9:
+        p(cream, px, 2, -5, 0.06, 4, 0.06);
+        for (let n = 0; n < 3; n++)
+          p(
+            n === 1 ? cream : teal,
+            px + 0.23 + 0.4 * n,
+            3.5,
+            -5,
+            0.4,
+            0.79,
+            0.07,
+          );
+        if (l.id === 9)
+          for (let n = -1; n <= 1; n++)
+            p(cream, px + 0.6 * n, 1.25, -5, 0.3, 2.5, 0.3, 0, 2);
+        break;
+      case 4:
+      case 8:
+        p(ink, px, 1.2, -5, 0.13, 2.4, 0.13);
+        p(l.id === 4 ? 0xf22a4f : 0x2860ce, px, 2, -5, 1.1, 1.1, 0.13, 0, 1);
+        p(cream, px, 2, -4.92, 0.16, 0.71, 0.04);
+        p(cream, px, 2, -4.92, 0.71, 0.16, 0.04);
+        break;
+      case 6:
+        for (const a of [-0.65, 0.65]) p(ink, px + a, 1.9, -5, 0.16, 3.8, 0.16);
+        for (let n = 0; n < 6; n++)
+          p(0x477286, px - 0.5 + n * 0.2, 2.4, -5, 0.17, 1.2, 0.72);
+        for (let n = -1; n <= 1; n++)
+          p(gold, px + n * 0.39, 3.2, -5, 0.14, 0.4, 0.14, 0, 2);
+        break;
+      default:
+        p(0x954524, px, 0.48, -5, 2.5, 0.95, 0.88);
+        for (let n = -3; n <= 3; n++) {
+          p(n % 2 ? accent : cream, px + n * 0.37, 2, -5, 0.37, 0.21, 1.6);
+          p(
+            l.id === 5 ? gold : n % 2 ? 0x93ce27 : 0xf74b2d,
+            px + n * 0.31,
+            1.1,
+            -5,
+            0.32,
+            0.31,
+            0.32,
+            0,
+            l.id === 5 ? 0 : 1,
+          );
+        }
+        for (const a of [-1, 1]) p(ink, px + a, 1, -5, 0.1, 2, 0.1);
+    }
   }
+  if (l.id === 10 || l.id === 5)
+    for (let i = -20; i < 20; i++)
+      p(
+        [gold, accent, teal, cream][(i + 20) % 4],
+        i * 0.57,
+        3.7 + 0.34 * Math.sin(i * 0.45),
+        -4,
+        0.35,
+        0.41,
+        0.05,
+        i * 0.1,
+      );
   for (const z of [-0.42, 0.42]) {
     p(0x693420, -5, 0.46, z, 0.22, 1.12, 0.22, -0.13, 2);
     p(gold, -4.93, 0.92, z, 0.27, 0.25, 0.27, 0, 2);
   }
   p(0x834329, -5, 0.13, 0, 0.86, 0.26, 1.23);
   b.flush();
-  return b;
+  return {
+    ...b,
+    dispose() {
+      scene.remove(van);
+      geo.dispose();
+      van.material.dispose();
+      b.dispose();
+    },
+  };
 }
 export function actors(scene: T.Scene, g: Game) {
   const b = batch(scene, 600),

@@ -1,3 +1,4 @@
+import { ink, pink, mint, lilac, blue, gold, letter } from "../ui";
 import React, { useEffect, useRef, useState } from "react";
 import {
   AppState,
@@ -198,19 +199,30 @@ export default function GameScene(props: Props) {
         onPress={press}
         style={({ pressed }) => [
           styles.key,
-          primary && styles.gold,
+          {
+            backgroundColor: primary
+              ? gold
+              : label === "AUTO" || label === "HOLD"
+                ? pink
+                : ["LOW", "MED", "HIGH"].includes(label)
+                  ? mint
+                  : label === "+" || label === "−"
+                    ? blue
+                    : lilac,
+          },
           { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 },
         ]}
       >
-        <Text style={[styles.txt, primary && { color: "#132335" }]}>
-          {label}
-        </Text>
+        <Text style={[letter(primary ? 19 : 16)]}>{label}</Text>
       </Pressable>
     );
   }
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flex: 1, overflow: "hidden" }} {...pan.panHandlers}>
+      <View
+        style={{ flex: 1, overflow: "hidden", borderRadius: 26 }}
+        {...pan.panHandlers}
+      >
         <GLView
           style={StyleSheet.absoluteFill}
           onContextCreate={start}
@@ -223,7 +235,7 @@ export default function GameScene(props: Props) {
         </Text>
       </View>
       <View style={styles.row}>
-        <Text style={styles.txt}>● {g.shots}</Text>
+        <Text style={styles.txt}>{g.shots} left</Text>
         {key("−", () => adjust({ ...aim, angle: aim.angle - 1 }), false, busy)}
         <Text style={styles.txt}>{aim.angle}°</Text>
         {key("+", () => adjust({ ...aim, angle: aim.angle + 1 }), false, busy)}
@@ -261,32 +273,32 @@ export default function GameScene(props: Props) {
 }
 const styles = StyleSheet.create({
   row: {
-    backgroundColor: "#0d2031",
+    backgroundColor: ink,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-evenly",
-    paddingVertical: 4,
+    paddingVertical: 7,
   },
   key: {
     paddingHorizontal: 10,
     minWidth: 36,
-    height: 38,
+    height: 41,
+    borderBottomWidth: 4,
+    borderColor: "#08022a",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#28455c",
-    borderRadius: 10,
+    borderRadius: 28,
   },
-  txt: { fontSize: 12, fontWeight: "900", color: "#fff6dd" },
+  txt: letter(18, "#fff6dd"),
   gold: { backgroundColor: "#ffbd33" },
   notice: {
     position: "absolute",
     alignSelf: "center",
-    top: 6,
-    color: "white",
-    fontWeight: "800",
-    fontSize: 12,
-    backgroundColor: "#102637da",
-    borderRadius: 12,
+    top: 8,
+    ...letter(15, "white"),
+    backgroundColor: "#28194fe6",
+    borderRadius: 22,
     paddingHorizontal: 14,
     paddingVertical: 5,
   },
