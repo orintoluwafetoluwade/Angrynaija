@@ -4,7 +4,7 @@ import { items, crew } from "./crew";
 import { button } from "../ui";
 import { useAudioPlayer } from "expo-audio";
 import { ink, pink, mint, lilac, blue, gold, letter } from "../ui";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AppState,
   Platform,
@@ -44,7 +44,7 @@ export default function GameScene(props: Props) {
     traffic.loop = true;
     if (props.sound && !props.paused) traffic.play();
     else traffic.pause();
-    return () => traffic.pause();
+    // useAudioPlayer releases the player on unmount, before passive cleanup here.
   }, [props.paused, props.sound, traffic]);
   const horn = useAudioPlayer(require("../../assets/audio/horn.wav"));
   const beep = useAudioPlayer(require("../../assets/audio/beep.wav"));
@@ -55,12 +55,15 @@ export default function GameScene(props: Props) {
   const serial = useRef(0);
   const pay = useAudioPlayer(require("../../assets/audio/coin.wav"));
   const launch = useAudioPlayer(require("../../assets/audio/launch.wav"));
-  function effect(player: typeof pay) {
+  function effect(player: typeof pay, volume = 0.46) {
     if (latest.current.sound) {
-      player.volume = 0.46;
+      player.volume = volume;
       void player
         .seekTo(0)
-        .then(() => player.play())
+        .then(() => {
+          if (s.mounted && latest.current.sound && !latest.current.paused)
+            player.play();
+        })
         .catch(() => {});
     }
   }
@@ -108,6 +111,8 @@ export default function GameScene(props: Props) {
     multi: false,
     locked: false,
     frame: 0,
+    mounted: true, // Web GLView can start in a child ref before our layout effect.
+    generation: 0,
     active: true,
     q: 1,
     angle: -0.25,
@@ -243,12 +248,15 @@ export default function GameScene(props: Props) {
       },
     }),
   );
-  useEffect(() => {
+  // Stop rendering before GLView unregisters the native context.
+  useLayoutEffect(() => {
+    s.mounted = true;
     s.active = true;
     const sub = AppState.addEventListener("change", (state) => {
       s.active = state === "active";
     });
     return () => {
+      s.mounted = false;
       sub.remove();
       s.active = false;
       cancelAnimationFrame(s.frame);
@@ -256,6 +264,11 @@ export default function GameScene(props: Props) {
     };
   }, []);
   function start(gl: ExpoWebGLRenderingContext) {
+    if (!s.mounted) return;
+    const generation = ++s.generation;
+    cancelAnimationFrame(s.frame);
+    s.dispose();
+    s.dispose = () => {};
     try {
       const r = renderer(gl, props.level, g);
       s.dispose = r.dispose;
@@ -267,6 +280,7 @@ export default function GameScene(props: Props) {
         end = 0,
         lastHit = -1;
       function tick(now: number) {
+        if (!s.mounted || generation !== s.generation) return;
         if (!s.active || latest.current.paused) {
           prev = now;
           s.frame = requestAnimationFrame(tick);
@@ -284,11 +298,7 @@ export default function GameScene(props: Props) {
             honk = 2.5 + Math.random() * 4.2;
             if (latest.current.sound && props.level.id !== 5) {
               const fx = Math.random() < 0.5 ? horn : beep;
-              fx.volume = 0.35;
-              void fx
-                .seekTo(0)
-                .then(() => fx.play())
-                .catch(() => {});
+              effect(fx, 0.35);
             }
           }
           slow -= delta;
