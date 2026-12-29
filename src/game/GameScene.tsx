@@ -1,344 +1,293 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  Animated,
+  AppState,
   PanResponder,
+  Pressable,
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
-import { COLORS, Level } from "../data/levels";
-
+import { GLView, ExpoWebGLRenderingContext } from "expo-gl";
+import type { Level, TargetBlock } from "../data/levels";
+import { game, dt, Aim } from "./physics";
+import { renderer } from "./renderer";
 type Props = {
   level: Level;
   paused: boolean;
-  onClear: (shotsLeft: number) => void;
+  onClear: (left: number) => void;
   onFail: () => void;
-  onImpact: () => void;
+  onImpact: (m: TargetBlock["material"]) => void;
 };
-
-type BlockMotion = {
-  fall: Animated.Value;
-  sway: Animated.Value;
-};
-
-const GameScene = function GameScene({ level, paused, onClear, onFail, onImpact }: Props) {
-  const { width } = useWindowDimensions();
-  const [charges, setCharges] = useState(level.balls);
-  const [cleared, setCleared] = useState<number[]>([]);
-  const [isComplete, setIsComplete] = useState(false);
-  const [viewMode, setViewMode] = useState<"front" | "side">("front");
-  const viewProgress = useRef(new Animated.Value(0)).current;
-  const cameraX = useRef(new Animated.Value(0)).current;
-  const shotProgress = useRef(new Animated.Value(0)).current;
-  const pull = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
-  const launching = useRef(false);
-  const motions = useMemo<BlockMotion[]>(
-    () => level.targets.map(() => ({ fall: new Animated.Value(0), sway: new Animated.Value(0) })),
-    [level.id, level.targets.length]
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, v));
+const initial = { angle: 27, power: 74 };
+export default function GameScene(props: Props) {
+  const latest = useRef(props);
+  latest.current = props;
+  const [g] = useState(() => game(props.level));
+  const [aim, display] = useState(initial),
+    [busy, setBusy] = useState(false),
+    [message, say] = useState(
+      "Drag left and down to aim  •  Release to launch",
+    );
+  const [quality, setQuality] = useState(1),
+    [view, setView] = useState(0),
+    [error, setError] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [s] = useState(() => ({
+    aim: initial,
+    zoom: 1,
+    frame: 0,
+    active: true,
+    q: 1,
+    angle: -0.25,
+    pinch: 0,
+    scale: 1,
+    drag: false,
+    manual: false,
+    finished: false,
+    dispose: () => {},
+    combo: 0,
+  }));
+  function adjust(a: Aim) {
+    if (g.flying || s.finished || latest.current.paused) return;
+    s.aim = {
+      angle: clamp(Math.round(a.angle), 0, 80),
+      power: clamp(Math.round(a.power), 15, 100),
+    };
+    display(s.aim);
+  }
+  function fire() {
+    if (g.flying || latest.current.paused || s.finished || !g.shots) return;
+    g.shoot(s.aim);
+    s.combo = 0;
+    setBusy(true);
+    say("In flight");
+  }
+  const [pan] = useState(() =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        s.drag = false;
+        s.pinch = 0;
+      },
+      onPanResponderMove: (e, { dx, dy }) => {
+        const [a, b] = e.nativeEvent.touches;
+        if (a && b) {
+          const d = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+          if (!s.pinch) {
+            s.pinch = d;
+            s.scale = s.zoom;
+          }
+          s.zoom = clamp((s.scale * d) / (s.pinch || 1), 0.72, 1.65);
+          s.drag = false;
+          return;
+        }
+        if (s.pinch || g.flying) return;
+        s.drag = dx < -9;
+        if (!s.drag) return;
+        adjust({
+          angle: (Math.atan2(dy, -dx) * 180) / Math.PI,
+          power: Math.hypot(dx, dy) * 0.8,
+        });
+      },
+      onPanResponderRelease: () => {
+        if (s.drag && !s.manual) fire();
+        s.drag = false;
+      },
+      onPanResponderTerminate: () => {
+        s.drag = false;
+      },
+    }),
   );
-  const clearedRef = useRef<number[]>([]);
-  const completeRef = useRef(false);
-
   useEffect(() => {
-    setCharges(level.balls);
-    setCleared([]);
-    setIsComplete(false);
-    setViewMode("front");
-    viewProgress.setValue(0);
-    clearedRef.current = [];
-    completeRef.current = false;
-    cameraX.setValue(0);
-    shotProgress.setValue(0);
-    pull.setValue({ x: 0, y: 0 });
-    launching.current = false;
-    motions.forEach((motion) => {
-      motion.fall.setValue(0);
-      motion.sway.setValue(0);
+    s.active = true;
+    const sub = AppState.addEventListener("change", (state) => {
+      s.active = state === "active";
     });
-  }, [level.id]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: () => false,
-        onPanResponderMove: (_event, gesture) => {
-          cameraX.setValue(Math.max(-42, Math.min(42, gesture.dx * 0.35)));
-        },
-        onPanResponderRelease: () => {
-          Animated.spring(cameraX, { toValue: 0, useNativeDriver: true, speed: 5, bounciness: 5 }).start();
-        },
-      }),
-    [paused, cameraX]
-  );
-
-  const launchCartoonShot = (dragX: number, dragY: number) => {
-    if (paused || isComplete || charges <= 0 || launching.current) return;
-    const available = level.targets.map((_, index) => index).filter((index) => !clearedRef.current.includes(index));
-    if (!available.length) return;
-    launching.current = true;
-    const shotsAfterThis = charges - 1;
-    setCharges((value) => Math.max(0, value - 1));
-    shotProgress.setValue(0);
-    onImpact();
-
-    Animated.timing(shotProgress, {
-      toValue: 1,
-      duration: 680,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (!finished) { launching.current = false; return; }
-      // Aim vertically at a row and horizontally across that row. A stronger
-      // pull creates a wider cartoon impact combo, but every hit is still
-      // resolved against the remaining blocks in the chosen area.
-      const pullStrength = Math.abs(dragX);
-      const batchSize = pullStrength >= 42 ? 3 : pullStrength >= 28 ? 2 : 1;
-      const rowCount = Math.max(1, level.layout.length);
-      const aimedY = Math.max(-52, Math.min(22, dragY));
-      const aimedRow = Math.round(((22 - aimedY) / 74) * (rowCount - 1));
-      const rowSizes = level.layout;
-      const rowSize = rowSizes[aimedRow] ?? 1;
-      const aimedColumn = Math.round(
-        Math.max(0, Math.min(1, (Math.abs(dragX) - 18) / 36)) * Math.max(0, rowSize - 1)
-      );
-      const coordinates: { index: number; row: number; column: number }[] = [];
-      let blockIndex = 0;
-      rowSizes.forEach((count, row) => {
-        for (let column = 0; column < count; column += 1) {
-          coordinates.push({ index: blockIndex, row, column });
-          blockIndex += 1;
+    return () => {
+      sub.remove();
+      s.active = false;
+      cancelAnimationFrame(s.frame);
+      s.dispose();
+    };
+  }, []);
+  function start(gl: ExpoWebGLRenderingContext) {
+    try {
+      const r = renderer(gl, props.level, g);
+      s.dispose = r.dispose;
+      let prev = 0,
+        elapsed = 0,
+        slow = 0,
+        end = 0,
+        lastHit = -1;
+      function tick(now: number) {
+        if (!s.active || latest.current.paused) {
+          prev = now;
+          s.frame = requestAnimationFrame(tick);
+          return;
         }
-      });
-      const selected = [...available]
-        .sort((a, b) => {
-          const pointA = coordinates[a];
-          const pointB = coordinates[b];
-          const distanceA = Math.abs(pointA.row - aimedRow) * 1.35 + Math.abs(pointA.column - aimedColumn);
-          const distanceB = Math.abs(pointB.row - aimedRow) * 1.35 + Math.abs(pointB.column - aimedColumn);
-          return distanceA - distanceB;
-        })
-        .slice(0, batchSize);
-      const nextCleared = [...clearedRef.current, ...selected];
-      clearedRef.current = nextCleared;
-      setCleared(nextCleared);
-      const animations = selected.map((index, order) =>
-        Animated.sequence([
-          Animated.delay(order * 85),
-          Animated.parallel([
-            Animated.timing(motions[index].fall, { toValue: 1, duration: 520, useNativeDriver: true }),
-            Animated.timing(motions[index].sway, { toValue: order % 2 === 0 ? 1 : -1, duration: 520, useNativeDriver: true }),
-          ]),
-        ])
-      );
-      onImpact();
-      Animated.parallel(animations).start(() => {
-        shotProgress.setValue(0);
-        launching.current = false;
-        if (nextCleared.length >= level.targets.length && !completeRef.current) {
-          completeRef.current = true;
-          setIsComplete(true);
-          onClear(shotsAfterThis);
-        } else if (shotsAfterThis <= 0) {
-          onFail();
+        if (!s.q && now - prev < 31) {
+          s.frame = requestAnimationFrame(tick);
+          return;
         }
-      });
-    });
-  };
-
-  const launcherResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
-    onMoveShouldSetPanResponder: () => !paused && !isComplete && charges > 0,
-    onPanResponderMove: (_event, gesture) => {
-      pull.setValue({
-        x: Math.max(-54, Math.min(8, gesture.dx)),
-        y: Math.max(-52, Math.min(22, gesture.dy)),
-      });
-    },
-    onPanResponderRelease: (_event, gesture) => {
-      const draggedBack = gesture.dx < -18 || gesture.dy > 16;
-      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 16, bounciness: 5 }).start();
-      if (draggedBack) launchCartoonShot(gesture.dx, gesture.dy);
-    },
-    onPanResponderTerminate: () => {
-      Animated.spring(pull, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
-    },
-  }), [paused, isComplete, charges, level.id]);
-
-  const blockWidth = Math.max(68, Math.min(118, (width - 150) / 4));
-  const sideOffset = viewProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 18] });
-  const sideScale = viewProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] });
-  const targetRows = useMemo(() => {
-    let offset = 0;
-    return level.layout.map((count) => {
-      const row = level.targets.slice(offset, offset + count).map((target, index) => ({ target, index: offset + index }));
-      offset += count;
-      return row;
-    });
-  }, [level.id]);
-
+        const delta = Math.min(0.067, (now - prev) / 1000);
+        prev = now;
+        try {
+          slow -= delta;
+          elapsed += delta * (slow > 0 ? 0.45 : 1);
+          while (elapsed >= dt) {
+            elapsed -= dt;
+            if (!g.flying || s.finished) continue;
+            const hits = g.step();
+            if (hits.length) {
+              s.combo += hits.length;
+              for (const h of hits) r.burst(h, s.q);
+              if (now - lastHit > 65) {
+                latest.current.onImpact(hits[0].target.material);
+                lastHit = now;
+              }
+              if (s.combo >= 3) slow = 0.28;
+              say(
+                (s.combo > 1 ? s.combo + "×  •  " : "") +
+                  hits[hits.length - 1].target.label +
+                  " CLEARED",
+              );
+            }
+            if (g.blocks.every((b) => b.broken) || (!g.flying && !g.shots)) {
+              s.finished = true;
+              setBusy(true);
+            } else if (!g.flying) {
+              setBusy(false);
+              if (!s.combo) say("Missed! Adjust the angle or power");
+            }
+          }
+          const won = s.finished && g.blocks.every((b) => b.broken);
+          if (s.finished) {
+            end += delta;
+            if (end > 1.1) {
+              if (won) latest.current.onClear(g.shots);
+              else latest.current.onFail();
+              return;
+            }
+          }
+          r.draw(s.aim, s.angle, s.zoom, s.q, delta, won);
+          gl.endFrameEXP();
+          s.frame = requestAnimationFrame(tick);
+        } catch (e) {
+          console.error(e);
+          setError(true);
+        }
+      }
+      s.frame = requestAnimationFrame(tick);
+    } catch (e) {
+      console.error(e);
+      setError(true);
+    }
+  }
+  function key(
+    label: string,
+    press: () => void,
+    primary = false,
+    disabled = false,
+  ) {
+    return (
+      <Pressable
+        disabled={disabled}
+        onPress={press}
+        style={({ pressed }) => [
+          styles.key,
+          primary && styles.gold,
+          { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Text style={[styles.txt, primary && { color: "#132335" }]}>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  }
   return (
-    <View style={[styles.root, { backgroundColor: level.sky }]} {...panResponder.panHandlers}>
-      <View style={styles.sun} />
-      <View style={styles.cloudOne}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
-      <View style={styles.cloudTwo}><View style={styles.cloudPuff} /><View style={styles.cloudPuffSmall} /></View>
-      <Animated.View style={[styles.landscape, { transform: [{ translateX: cameraX }] }]}>
-        <View style={styles.hills}>
-          <View style={[styles.hill, styles.hillOne]} />
-          <View style={[styles.hill, styles.hillTwo]} />
-          <View style={[styles.hill, styles.hillThree]} />
-        </View>
-        <View style={styles.ground}>
-          <View style={styles.grassLine} />
-        </View>
-        <View style={styles.structureArea}>
-          <View style={styles.structureHeader}>
-            <Text style={styles.structureEyebrow}>COMMUNITY CHALLENGE</Text>
-            <Text style={styles.structureTitle}>{level.title}</Text>
-            <Text style={styles.structureSubtitle}>{level.subtitle}</Text>
-          </View>
-          <View style={styles.blocks}>
-            {targetRows.map((row, rowIndex) => (
-              <Animated.View key={level.id + "-row-" + rowIndex} style={[styles.blockRow, viewMode === "side" && styles.sideBlockRow, { transform: [{ translateX: Animated.multiply(sideOffset, rowIndex) }, { scaleX: sideScale }] }]}>
-                {row.map(({ target, index }) => {
-                  const motion = motions[index];
-                  const rotate = motion.sway.interpolate({
-                    inputRange: [-1, 1],
-                    outputRange: ["-30deg", "30deg"],
-                  });
-                  const translateY = motion.fall.interpolate({ inputRange: [0, 1], outputRange: [0, 180] });
-                  const translateX = motion.sway.interpolate({ inputRange: [-1, 1], outputRange: [-44, 44] });
-                  const opacity = motion.fall.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] });
-                  return (
-                    <Animated.View
-                      key={level.id + "-" + index}
-                      style={[
-                        styles.block,
-                        { width: blockWidth, backgroundColor: COLORS[target.kind], opacity },
-                        { transform: [{ translateY }, { translateX }, { rotate }] },
-                      ]}
-                    >
-                      {viewMode === "side" && <><View style={styles.blockSideFace} /><View style={styles.blockBottomFace} /></>}
-                      <View style={styles.blockShine} />
-                      <Text style={styles.blockText}>{target.label}</Text>
-                    </Animated.View>
-                  );
-                })}
-              </Animated.View>
-            ))}
-          </View>
-        </View>
-        <View style={styles.decorPalmLeft}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
-        <View style={styles.decorPalmRight}><View style={styles.palmTrunk} /><Text style={styles.palmLeaves}>✦</Text></View>
-      </Animated.View>
-
-      <View style={styles.viewSwitch}>
-        <Text style={styles.viewSwitchLabel}>VIEW</Text>
-        <View style={styles.viewSwitchButtons}>
-          <Text onPress={() => { setViewMode("front"); Animated.spring(viewProgress, { toValue: 0, useNativeDriver: true }).start(); }} style={[styles.viewButton, viewMode === "front" && styles.viewButtonActive]}>FRONT</Text>
-          <Text onPress={() => { setViewMode("side"); Animated.spring(viewProgress, { toValue: 1, useNativeDriver: true }).start(); }} style={[styles.viewButton, viewMode === "side" && styles.viewButtonActive]}>SIDE</Text>
-        </View>
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: "hidden" }} {...pan.panHandlers}>
+        <GLView
+          style={StyleSheet.absoluteFill}
+          onContextCreate={start}
+          msaaSamples={2}
+        />
+        <Text pointerEvents="none" style={styles.notice}>
+          {error
+            ? "3D unavailable • Restart on a device with OpenGL ES 3"
+            : message}
+        </Text>
       </View>
-      <View style={styles.hud}>
-        <View>
-          <Text style={styles.hudEyebrow}>CATAPULT SHOTS</Text>
-          <Text style={styles.hudValue}>{charges}</Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${(cleared.length / level.targets.length) * 100}%` }]} />
-        </View>
-        <Text style={styles.progressText}>{cleared.length}/{level.targets.length} cleared</Text>
+      <View style={styles.row}>
+        <Text style={styles.txt}>● {g.shots}</Text>
+        {key("−", () => adjust({ ...aim, angle: aim.angle - 1 }), false, busy)}
+        <Text style={styles.txt}>{aim.angle}°</Text>
+        {key("+", () => adjust({ ...aim, angle: aim.angle + 1 }), false, busy)}
+        {key("−", () => adjust({ ...aim, power: aim.power - 1 }), false, busy)}
+        <Text style={styles.txt}>{aim.power}%</Text>
+        {key("+", () => adjust({ ...aim, power: aim.power + 1 }), false, busy)}
+        {key(
+          manual ? "HOLD" : "AUTO",
+          () => {
+            s.manual = !manual;
+            setManual(s.manual);
+            say(
+              s.manual
+                ? "Drag to aim, then tap FIRE"
+                : "Release your drag to fire",
+            );
+          },
+          false,
+          busy,
+        )}
+        {key(["SIDE", "3/4", "FRONT"][view], () => {
+          const n = (view + 1) % 3;
+          s.angle = [-0.25, -0.67, -1.22][n];
+          s.zoom = 1;
+          setView(n);
+        })}
+        {key(["LOW", "MED", "HIGH"][quality], () => {
+          s.q = (quality + 1) % 3;
+          setQuality(s.q);
+        })}
+        {key("FIRE", fire, true, busy || error)}
       </View>
-
-      <View style={styles.controls}>
-        <Text style={styles.swipeHint}>DRAG THE CATAPULT BAND BACK, THEN RELEASE</Text>
-        <View style={styles.launcherZone} {...launcherResponder.panHandlers}>
-          <View style={styles.catapultBase} />
-          <View style={styles.catapultArm} />
-          <View style={styles.catapultForkLeft} />
-          <View style={styles.catapultForkRight} />
-          <Animated.View style={[styles.catapultBand, { transform: [{ translateX: pull.x }, { translateY: pull.y }] }]} />
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.cartoonShot,
-              {
-                opacity: shotProgress.interpolate({ inputRange: [0, 0.06, 0.82, 1], outputRange: [0, 1, 1, 0] }),
-                transform: [
-                  { translateX: shotProgress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, width * 0.27, width * 0.62] }) },
-                  { translateY: shotProgress.interpolate({ inputRange: [0, 0.35, 0.72, 1], outputRange: [0, -112, -76, 20] }) },
-                  { scale: shotProgress.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0.5, 1, 0.7] }) },
-                ],
-              },
-            ]}
-          >
-            <Text style={styles.shotEmoji}>⚡</Text>
-          </Animated.View>
-        </View>
-      </View>
-      {paused && <View pointerEvents="none" style={styles.pauseShade}><Text style={styles.pauseText}>PAUSED</Text></View>}
-      {isComplete && <View pointerEvents="none" style={styles.completeTag}><Text style={styles.completeText}>ALL ISSUES CLEARED!</Text></View>}
     </View>
   );
-};
-
+}
 const styles = StyleSheet.create({
-  root: { flex: 1, overflow: "hidden" },
-  landscape: { flex: 1, overflow: "hidden" },
-  sun: { position: "absolute", width: 112, height: 112, borderRadius: 56, backgroundColor: "#FFE6A6", opacity: 0.9, top: 22, right: 58 },
-  cloudOne: { position: "absolute", top: 70, left: "18%", flexDirection: "row", alignItems: "center" },
-  cloudTwo: { position: "absolute", top: 118, right: "20%", flexDirection: "row", alignItems: "center", transform: [{ scale: 0.75 }] },
-  cloudPuff: { width: 48, height: 22, borderRadius: 18, backgroundColor: "#FFFFFFA8" },
-  cloudPuffSmall: { width: 28, height: 18, borderRadius: 15, backgroundColor: "#FFFFFFA8", marginLeft: -9, marginTop: -9 },
-  hills: { position: "absolute", left: 0, right: 0, bottom: 48, height: 116 },
-  hill: { position: "absolute", bottom: 0, width: 280, height: 94, borderTopLeftRadius: 150, borderTopRightRadius: 150, backgroundColor: "#6D9B78" },
-  hillOne: { left: -80 },
-  hillTwo: { left: "32%", height: 78, backgroundColor: "#80A77B" },
-  hillThree: { right: -95, height: 112, backgroundColor: "#65916F" },
-  ground: { position: "absolute", left: 0, right: 0, bottom: 0, height: 58, backgroundColor: "#D7B57B" },
-  grassLine: { height: 8, backgroundColor: "#5C965B", borderBottomWidth: 2, borderBottomColor: "#A6C878" },
-  structureArea: { flex: 1, justifyContent: "center", alignItems: "center", paddingTop: 44, paddingBottom: 65 },
-  structureHeader: { alignItems: "center", marginBottom: 14, paddingHorizontal: 20 },
-  structureEyebrow: { color: "#F1B642", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
-  structureTitle: { color: "#173047", fontSize: 26, fontWeight: "900", marginTop: 3 },
-  structureSubtitle: { color: "#29445B", fontSize: 11, marginTop: 3, textAlign: "center" },
-  blocks: { width: "92%", justifyContent: "flex-end", alignItems: "center", gap: 5, paddingBottom: 6 },
-  blockRow: { width: "100%", flexDirection: "row", justifyContent: "center", alignItems: "flex-end", gap: 7 },
-  block: { minHeight: 48, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 9, justifyContent: "center", alignItems: "center", borderWidth: 2, borderColor: "#FFFFFF85", overflow: "visible", shadowColor: "#263A2C", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  blockSideFace: { position: "absolute", top: 3, bottom: -7, right: -8, width: 8, backgroundColor: "#263A3C", borderTopRightRadius: 3, borderBottomRightRadius: 3 },
-  blockBottomFace: { position: "absolute", left: 3, right: -7, bottom: -8, height: 8, backgroundColor: "#263A3C", borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
-  blockShine: { position: "absolute", top: 0, left: 0, right: 0, height: 6, backgroundColor: "#FFFFFF38" },
-  blockText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900", letterSpacing: 0.25, textAlign: "center" },
-  decorPalmLeft: { position: "absolute", bottom: 42, left: 28, alignItems: "center" },
-  decorPalmRight: { position: "absolute", bottom: 42, right: 30, alignItems: "center" },
-  palmTrunk: { width: 8, height: 55, borderRadius: 5, backgroundColor: "#805332", transform: [{ rotate: "-7deg" }] },
-  palmLeaves: { position: "absolute", top: -18, color: "#367D4D", fontSize: 34, fontWeight: "900" },
-  viewSwitch: { position: "absolute", top: 76, right: 14, zIndex: 20, alignItems: "flex-end", gap: 4 },
-  viewSwitchLabel: { color: "#173047", fontSize: 8, fontWeight: "900", letterSpacing: 1.2 },
-  viewSwitchButtons: { flexDirection: "row", padding: 3, borderRadius: 10, backgroundColor: "#142538D9", gap: 3 },
-  viewButton: { overflow: "hidden", color: "#FFFFFFA8", fontSize: 9, fontWeight: "900", letterSpacing: 0.7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 7 },
-  viewButtonActive: { color: "#142538", backgroundColor: "#F1B642" },
-  sideBlockRow: { marginBottom: 3 },
-  hud: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#142538D9", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
-  hudEyebrow: { color: "#F1B642", fontSize: 8, fontWeight: "900", letterSpacing: 1 },
-  hudValue: { color: "#FFFFFF", fontSize: 21, fontWeight: "900", lineHeight: 23 },
-  progressTrack: { flex: 1, height: 7, borderRadius: 8, backgroundColor: "#FFFFFF35", overflow: "hidden" },
-  progressFill: { height: "100%", backgroundColor: "#F1B642", borderRadius: 8 },
-  progressText: { color: "#FFFFFF", fontSize: 9, fontWeight: "800" },
-  controls: { position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center", gap: 5 },
-  swipeHint: { color: "#173047", fontSize: 8, fontWeight: "900", letterSpacing: 1.5 },
-  launcherZone: { width: 170, height: 104, alignItems: "center", justifyContent: "flex-end" },
-  catapultBase: { position: "absolute", bottom: 0, width: 92, height: 16, borderRadius: 10, backgroundColor: "#79502F", borderWidth: 2, borderColor: "#B9864D" },
-  catapultArm: { position: "absolute", bottom: 12, width: 12, height: 78, borderRadius: 8, backgroundColor: "#98643A", transform: [{ rotate: "18deg" }] },
-  catapultForkLeft: { position: "absolute", bottom: 60, left: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "-24deg" }] },
-  catapultForkRight: { position: "absolute", bottom: 60, right: 49, width: 9, height: 31, borderRadius: 6, backgroundColor: "#98643A", transform: [{ rotate: "24deg" }] },
-  catapultBand: { position: "absolute", bottom: 61, width: 44, height: 5, borderRadius: 4, backgroundColor: "#4A3340", transform: [{ rotate: "-18deg" }] },
-  cartoonShot: { position: "absolute", left: 70, bottom: 58, width: 34, height: 34, borderRadius: 17, backgroundColor: "#F1B642", borderWidth: 3, borderColor: "#FFF0BD", alignItems: "center", justifyContent: "center" },
-  shotEmoji: { color: "#263447", fontSize: 17, fontWeight: "900" },
-  pauseShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#0C172677", alignItems: "center", justifyContent: "center" },
-  pauseText: { color: "#FFFFFF", fontSize: 32, fontWeight: "900", letterSpacing: 3 },
-  completeTag: { position: "absolute", top: "42%", alignSelf: "center", backgroundColor: "#142538E8", borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
-  completeText: { color: "#F1B642", fontSize: 15, fontWeight: "900", letterSpacing: 1.2 },
+  row: {
+    backgroundColor: "#0d2031",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-evenly",
+    paddingVertical: 4,
+  },
+  key: {
+    paddingHorizontal: 10,
+    minWidth: 36,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#28455c",
+    borderRadius: 10,
+  },
+  txt: { fontSize: 12, fontWeight: "900", color: "#fff6dd" },
+  gold: { backgroundColor: "#ffbd33" },
+  notice: {
+    position: "absolute",
+    alignSelf: "center",
+    top: 6,
+    color: "white",
+    fontWeight: "800",
+    fontSize: 12,
+    backgroundColor: "#102637da",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+  },
 });
-
-export default GameScene;
