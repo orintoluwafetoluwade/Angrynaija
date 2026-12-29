@@ -1,3 +1,14 @@
+import { Pop, Route, Shower, stops } from "./src/game/Party";
+import { locations } from "./src/game/locations";
+import Builder, { Avatar, Custom } from "./src/game/Builder";
+import { original } from "./src/game/crew";
+import { Image } from "react-native";
+const portraits = [
+  require("./assets/crew/0.png"),
+  require("./assets/crew/1.png"),
+  require("./assets/crew/2.png"),
+];
+import { crew } from "./src/game/crew";
 import { useFonts } from "expo-font";
 import { ink, pink, gold, mint, lilac, blue, letter, button } from "./src/ui";
 import React, { useEffect, useState } from "react";
@@ -17,6 +28,7 @@ import GameScene from "./src/game/GameScene";
 import { LEVELS } from "./src/data/levels";
 
 type Save = {
+  custom?: Custom;
   unlocked: number;
   stars: Record<number, number>;
   best: Record<number, number>;
@@ -37,7 +49,7 @@ export default function App() {
   const [save, setSave] = useState<Save>(initial),
     [ready, setReady] = useState(false),
     [screen, setScreen] = useState<
-      "home" | "levels" | "game" | "result" | "rewards"
+      "build" | "pick" | "home" | "levels" | "game" | "result" | "rewards"
     >("home"),
     [levelId, setLevelId] = useState(1),
     [won, setWon] = useState(false),
@@ -47,12 +59,18 @@ export default function App() {
     [audioStarted, setAudioStarted] = useState(false),
     [resultReward, setResultReward] = useState<{
       score: number;
+      bonus: number;
       coins: number;
       stars: number;
       shotsLeft: number;
       badges: string[];
     } | null>(null);
   const active = LEVELS[levelId - 1];
+  const [hero, select] = useState(0);
+  const pick = (id: number) => {
+    setLevelId(id);
+    setScreen("pick");
+  };
   const [gameInstance, setGameInstance] = useState(0);
   const musicPlayer = useAudioPlayer(
     require("./assets/audio/naija-groove.wav"),
@@ -60,9 +78,9 @@ export default function App() {
   const tapPlayer = useAudioPlayer(require("./assets/audio/ui-tap.wav"));
   const clearPlayer = useAudioPlayer(require("./assets/audio/level-clear.wav"));
   const impacts = {
-    wood: useAudioPlayer(require("./assets/audio/wood.wav")),
-    steel: useAudioPlayer(require("./assets/audio/steel.wav")),
-    brick: useAudioPlayer(require("./assets/audio/brick.wav")),
+    cardboard: useAudioPlayer(require("./assets/audio/wood.wav")),
+    concrete: useAudioPlayer(require("./assets/audio/steel.wav")),
+    plastic: useAudioPlayer(require("./assets/audio/brick.wav")),
   };
   const playSfx = (player: typeof tapPlayer) => {
     if (!soundEnabled) return;
@@ -136,8 +154,9 @@ export default function App() {
     const firstClear = !save.cleared.includes(levelId);
     const completedCount = save.cleared.length + (firstClear ? 1 : 0);
     const earnedStars = shotsLeft > 0 ? 3 : 2;
+    const bonus = shotsLeft === active.balls - 1 ? 500 : 0;
     const score =
-      active.targets.length * 100 + levelId * 1000 + shotsLeft * 250;
+      bonus + active.targets.length * 100 + levelId * 1000 + shotsLeft * 250;
     const coins = (firstClear ? 100 + levelId * 10 : 25) + shotsLeft * 15;
     const newBadges: string[] = [];
     if (completedCount >= 1 && !save.badges.includes("FIRST WIN"))
@@ -153,12 +172,14 @@ export default function App() {
       newBadges.push("STAR COLLECTOR");
     setResultReward({
       score,
+      bonus,
       coins,
       stars: earnedStars,
       shotsLeft,
       badges: newBadges,
     });
     setSave((old) => ({
+      ...old,
       unlocked: Math.max(old.unlocked, Math.min(10, levelId + 1)),
       stars: {
         ...old.stars,
@@ -314,14 +335,18 @@ export default function App() {
                   </View>
                 ))}
               </View>
-              <Text style={letter(17 * t)}>Knock down the wahala!</Text>
-              {button("PLAY   ▶", () => start(save.unlocked), gold, 26 * t)}
+              <Text style={letter(17 * t)}>
+                Owambe Express • 10 stops to the party!
+              </Text>
+              {button("PLAY   ▶", () => pick(save.unlocked), gold, 26 * t)}
               <View style={styles.row}>
                 {button("Levels", () => setScreen("levels"), mint)}
                 {button("Rewards", () => setScreen("rewards"), pink)}
               </View>
             </View>
-            <Mascot size={unit * 0.55} />
+            <Pop>
+              <Mascot size={unit * 0.55} />
+            </Pop>
           </View>
         </>
       )}
@@ -332,7 +357,7 @@ export default function App() {
           <View style={[styles.row, { justifyContent: "space-between" }]}>
             {button("‹ Home", home, lilac)}
             <Text style={letter(32 * t)}>
-              {screen === "levels" ? "Pick a challenge" : "Trophy room"}
+              {screen === "levels" ? "Owambe Express" : "Trophy room"}
             </Text>
             {button(
               "★  " + save.coins,
@@ -340,6 +365,12 @@ export default function App() {
               gold,
             )}
           </View>
+          {screen === "levels" && (
+            <Text style={letter(16 * t)}>
+              Fill the danfo and bring the party to Independence Square! •{" "}
+              {save.cleared.length}/10 stops
+            </Text>
+          )}
           <ScrollView
             contentContainerStyle={[
               styles.row,
@@ -353,13 +384,13 @@ export default function App() {
                     <Pressable
                       key={i}
                       disabled={locked}
-                      onPress={() => start(l.id)}
+                      onPress={() => pick(l.id)}
                       style={[
                         styles.card,
                         {
                           width: "18%",
                           paddingHorizontal: 5,
-                          height: Math.max(102, unit * 0.33),
+                          height: Math.max(102, unit * 0.3),
                           backgroundColor: locked
                             ? [
                                 "#ffe6a1",
@@ -377,12 +408,18 @@ export default function App() {
                       </Text>
                       <Text style={letter(Math.min(16, w / 58))}>
                         {l.title}
+                        {"\n"}
+                        {l.balls} balls
                       </Text>
                       <Text style={letter(14, locked ? "#756991" : "#713184")}>
-                        {locked
-                          ? "Locked"
-                          : "★".repeat(save.stars[l.id] || 0) +
-                            "☆".repeat(3 - (save.stars[l.id] || 0))}
+                        {save.cleared.includes(l.id)
+                          ? stops[i][2] +
+                            "  " +
+                            "★".repeat(save.stars[l.id] || 0)
+                          : locked
+                            ? "Locked"
+                            : "★".repeat(save.stars[l.id] || 0) +
+                              "☆".repeat(3 - (save.stars[l.id] || 0))}
                       </Text>
                     </Pressable>
                   );
@@ -423,6 +460,92 @@ export default function App() {
           </ScrollView>
         </View>
       )}
+      {screen === "build" && (
+        <Builder
+          value={save.custom ?? { look: original, name: "Player" }}
+          cancel={() => setScreen("pick")}
+          save={(custom) => {
+            setSave((old) => ({ ...old, custom }));
+            select(3);
+            setScreen("pick");
+          }}
+        />
+      )}
+      {screen === "pick" && (
+        <View style={[styles.center, { flex: 1 }]}>
+          <Text style={letter(26 * t)}>
+            Stop {stage(levelId)} • Choose your shooter
+          </Text>
+          <Text style={[letter(16 * t), { maxWidth: "96%" }]}>
+            {stops[levelId - 1][0]}
+          </Text>
+          <Text style={letter(18 * t)}>
+            {locations[active.id - 1]} • {active.balls} balls • {save.coins}{" "}
+            coins
+          </Text>
+          <View style={styles.row}>
+            {[
+              ...crew,
+              {
+                name: save.custom?.name ?? "Create",
+                kind: "Custom",
+                card: "#dbbaff",
+              },
+            ].map((c, i) => (
+              <Pressable
+                key={i}
+                onPress={() =>
+                  i === 3 && !save.custom ? setScreen("build") : select(i)
+                }
+                style={[
+                  styles.card,
+                  {
+                    width: unit * 0.412,
+                    height: unit * 0.47,
+                    backgroundColor: c.card,
+                    borderColor: i === hero ? "#7432ce" : ink,
+                    borderWidth: i === hero ? 6 : 2,
+                    transform: [{ scale: i === hero ? 1 : 0.92 }],
+                  },
+                ]}
+              >
+                {i < 3 ? (
+                  <Image
+                    source={portraits[i]}
+                    style={{
+                      width: unit * 0.277,
+                      height: unit * 0.277,
+                      borderRadius: 20,
+                    }}
+                  />
+                ) : save.custom ? (
+                  <Avatar look={save.custom.look} size={unit * 0.277} />
+                ) : (
+                  <Text style={letter(unit * 0.212)}>+</Text>
+                )}
+                <Text numberOfLines={1} style={letter(21 * t)}>
+                  {c.name}
+                </Text>
+                <Text style={letter(15 * t)}>{c.kind}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.row}>
+            {button("Home", home, lilac)}
+            {button(
+              save.custom ? "Edit shooter" : "Build shooter",
+              () => setScreen("build"),
+              pink,
+            )}
+            {button(
+              "Play as " + (hero === 3 ? save.custom?.name : crew[hero].name),
+              () => start(levelId),
+              gold,
+              20,
+            )}
+          </View>
+        </View>
+      )}
       {screen === "game" && (
         <View style={{ flex: 1, backgroundColor: ink, paddingHorizontal: 8 }}>
           <View style={[styles.row, { height: 53, paddingHorizontal: 6 }]}>
@@ -432,7 +555,8 @@ export default function App() {
               numberOfLines={2}
               style={[letter(13, "#bcecff"), { flex: 1 }]}
             >
-              {active.subtitle}
+              {locations[levelId - 1]}
+              {"\n"}Cardboard 1 HP • Plastic 2 • Concrete 3
             </Text>
             {button("↻", () => start(levelId), mint, 18)}
             {button("Pause", () => setPaused(true), gold)}
@@ -440,6 +564,13 @@ export default function App() {
           <GameScene
             key={gameInstance}
             level={active}
+            hero={hero}
+            custom={hero === 3 ? save.custom : undefined}
+            coins={save.coins}
+            spend={(cost) =>
+              setSave((old) => ({ ...old, coins: old.coins - cost }))
+            }
+            sound={soundEnabled}
             paused={paused}
             onClear={clear}
             onFail={fail}
@@ -459,7 +590,11 @@ export default function App() {
               ]}
             >
               <View style={[styles.card, { padding: 18, gap: 12 }]}>
-                <Text style={letter(32)}>Time out!</Text>
+                <Text style={letter(16)}>{active.subtitle}</Text>
+                <Route cleared={save.cleared} />
+                <Text style={letter(15)}>
+                  Cardboard 1 HP • Plastic 2 HP • Concrete 3 HP
+                </Text>
                 <View style={styles.row}>
                   {button(
                     musicEnabled ? "Music on" : "Music off",
@@ -474,7 +609,7 @@ export default function App() {
                 </View>
                 <View style={styles.row}>
                   {button("Home", home, pink)}
-                  {button("Restart", () => start(levelId), gold)}
+                  {button("Shooter", () => pick(levelId), gold)}
                   {button("Resume", () => setPaused(false))}
                 </View>
               </View>
@@ -484,16 +619,41 @@ export default function App() {
       )}
       {screen === "result" && (
         <View style={[styles.center, { flex: 1 }]}>
-          <View style={[styles.card, { padding: 18, gap: 6 }]}>
-            <Text style={letter(19)}>{active.title}</Text>
+          <Pop
+            style={[
+              styles.card,
+              {
+                padding: h < 370 ? 6 : 12,
+                gap: h < 370 ? 1 : 4,
+                maxWidth: "98%",
+              },
+            ]}
+          >
+            <Route cleared={save.cleared} />
+            <Text style={letter(17)}>
+              {won ? stops[levelId - 1][1] : active.title}
+            </Text>
             <Text style={letter(45 * t, "#7f36c6")}>
-              {won ? "Nice one!" : "Out of shots!"}
+              {won
+                ? levelId === 10
+                  ? "Party time!"
+                  : "Nice one!"
+                : "Out of shots!"}
             </Text>
             {won && resultReward ? (
               <>
-                <Text style={letter(38 * t, "#f69610")}>
-                  {"★".repeat(resultReward.stars)}
-                </Text>
+                <View style={styles.row}>
+                  {Array.from({ length: resultReward.stars }, (_, i) => (
+                    <Pop key={i} delay={180 + i * 140}>
+                      <Text style={letter(34 * t, "#f69610")}>★</Text>
+                    </Pop>
+                  ))}
+                </View>
+                {resultReward.bonus > 0 && (
+                  <Text style={letter(19, "#8033ad")}>
+                    One-ball clear! +{resultReward.bonus} points
+                  </Text>
+                )}
                 <Text style={letter(19)}>
                   Score {resultReward.score} • +{resultReward.coins} coins
                 </Text>
@@ -514,11 +674,12 @@ export default function App() {
               {won &&
                 button(
                   levelId < 10 ? "Next level" : "Home",
-                  levelId < 10 ? () => start(levelId + 1) : home,
+                  levelId < 10 ? () => pick(levelId + 1) : home,
                   gold,
                 )}
             </View>
-          </View>
+          </Pop>
+          {won && <Shower />}
         </View>
       )}
     </View>

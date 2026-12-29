@@ -33,3 +33,40 @@ for (const l of LEVELS) {
   if (p.blocks.some((b) => !b.broken)) throw Error("Uncleared level " + l.id);
   console.log("Cleared", l.id, path);
 }
+
+// Regression: this low shot left a sleeping target in the air.
+function finishShot(
+  round: ReturnType<typeof game>,
+  angle: number,
+  power: number,
+) {
+  round.shoot({ angle, power });
+  for (let i = 0; round.flying && i < 900; i++) round.step();
+  if (round.flying) throw Error("Turn never settled");
+}
+const low = game(LEVELS[0]);
+finishShot(low, 0, 55);
+for (const b of low.blocks) {
+  if (b.broken || b.body.position.y < 0.8) continue;
+  const p = b.body.position;
+  if (
+    !low.blocks.some(
+      (c) =>
+        !c.broken &&
+        c !== b &&
+        Math.abs(p.x - c.body.position.x) < 1.15 &&
+        Math.abs(p.y - c.body.position.y - 0.92) < 0.14,
+    )
+  )
+    throw Error("Floating target");
+}
+const perfect = game(LEVELS[0]);
+finishShot(perfect, 15, 97);
+if (perfect.blocks.some((b) => !b.broken) || perfect.shots !== 2)
+  throw Error("One-ball clear regression");
+const government = game(LEVELS[8]);
+for (const [i, a] of [4, 11, 6].entries()) {
+  finishShot(government, a, 97);
+  if (government.blocks[0].hp !== 2 - i)
+    throw Error("Concrete lost incorrect HP");
+}

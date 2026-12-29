@@ -1,3 +1,4 @@
+import type { Look } from "./crew";
 import {
   World,
   Body,
@@ -7,7 +8,7 @@ import {
   Plane,
   ContactEquation,
 } from "cannon-es";
-import type { Level } from "../data/levels";
+import { tiers, type Level } from "../data/levels";
 export const dt = 1 / 90;
 export type Aim = { angle: number; power: number };
 export function velocity({ angle, power }: Aim) {
@@ -19,8 +20,8 @@ export function trajectory(aim: Aim, t: number) {
   const v = velocity(aim);
   return new Vec3(-5 + t * v.x, 1.1 + t * v.y - 5 * t * (t + dt), 0);
 }
-export function game(level: Level) {
-  const world = new World({ gravity: new Vec3(0, -10, 0), allowSleep: true });
+export function game(level: Level, hero = 0, custom?: Look) {
+  const world = new World({ gravity: new Vec3(0, -10, 0), allowSleep: false });
   world.defaultContactMaterial.friction = 0.55;
   world.defaultContactMaterial.restitution = 0.08;
   const floor = new Body({ shape: new Plane() });
@@ -31,6 +32,14 @@ export function game(level: Level) {
     shape: new Sphere(0.29),
     linearDamping: 0,
   });
+  let booster = 0,
+    extra = 0,
+    detonate = false;
+  ball.addEventListener("collide", (e: { body: Body }) => {
+    if (booster === 2 && e.body !== floor) detonate = true;
+  });
+  let settled = 0,
+    released = false;
   let time = 0,
     shots = level.balls,
     flying = false;
@@ -41,25 +50,48 @@ export function game(level: Level) {
     const x = 3.25 + (col - (level.layout[row] - 1) / 2) * 1.14,
       y = 0.46 + (level.layout.length - row - 1) * 0.925;
     const body = new Body({
-      mass: { wood: 0.65, brick: 1, steel: 1.65 }[target.material],
+      mass: { cardboard: 0.65, plastic: 1, concrete: 7 }[target.material],
       shape: new Box(new Vec3(0.56, 0.46, 0.53)),
       position: new Vec3(x, y, 0),
     });
     body.linearFactor.set(1, 1, 0);
     body.angularFactor.set(0, 0, 1);
     world.addBody(body);
-    const block = { body, target, x, y, broken: false, hit: 0 };
-    body.addEventListener("collide", (e: { contact: ContactEquation }) => {
-      block.hit = Math.max(
-        block.hit,
-        Math.abs(e.contact.getImpactVelocityAlongNormal()),
-      );
-    });
+    const block = {
+      body,
+      target,
+      x,
+      y,
+      broken: false,
+      hit: 0,
+      hp: tiers[target.material].hp,
+      damaged: false,
+      direct: false,
+    };
+    if (target.material === "concrete") {
+      body.linearDamping = 0.62;
+      body.angularDamping = 0.9;
+    }
+    body.addEventListener(
+      "collide",
+      (e: { contact: ContactEquation; body: Body }) => {
+        if (e.body === ball) block.direct = true;
+        block.hit = Math.max(
+          block.hit,
+          Math.abs(e.contact.getImpactVelocityAlongNormal()),
+        );
+      },
+    );
     return block;
   });
   function shoot(aim: Aim) {
     if (flying || !shots) return;
     shots--;
+    settled = 0;
+    released = false;
+    for (const b of blocks) b.damaged = false;
+    ball.mass = booster === 1 ? 6.3 : 2.1;
+    ball.updateMassProperties();
     time = 0;
     flying = true;
     ball.position.copy(trajectory(aim, 0));
@@ -76,30 +108,102 @@ export function game(level: Level) {
     const destroyed = blocks.filter((b) => {
       if (b.broken) return false;
       const p = b.body.position;
-      const broken =
-        b.hit > { wood: 2.2, brick: 3.3, steel: 4.8 }[b.target.material] ||
-        Math.abs(p.x - b.x) > 1 ||
+      const concrete = b.target.material === "concrete";
+      const blast = detonate && p.distanceTo(ball.position) < 2.25;
+      const fallen =
         p.y < b.y - 0.65 ||
-        Math.abs(b.body.quaternion.z) > 0.55;
+        Math.abs(p.x - b.x) > 1 ||
+        (Math.abs(b.body.quaternion.z) > 0.55 && !concrete);
+      const iron = booster === 1 && b.direct;
+      // A single impact can produce many contacts. Deduct at most once per shot.
+      if (!b.damaged && (blast || fallen || b.hit > 2.2 || b.direct)) {
+        const damage = concrete
+          ? iron
+            ? 2
+            : 1
+          : blast || iron || fallen || b.hit > 3.3
+            ? 2
+            : 1;
+        b.hp = Math.max(0, b.hp - damage);
+        b.damaged = true;
+      }
       b.hit = 0;
+      b.direct = false;
+      // Count lighter boxes knocked out of play. Concrete stays in reach for follow-up hits.
+      if (p.x > 5.95 || p.x < -3.85) {
+        if (!concrete) b.hp = 0;
+        else {
+          p.x = Math.min(5.95, Math.max(-3.85, p.x));
+          b.body.velocity.x *= -0.12;
+          b.body.aabbNeedsUpdate = true;
+        }
+      }
+      const broken = b.hp === 0;
       if (broken) {
         b.broken = true;
         world.removeBody(b.body);
       }
       return broken;
     });
+    if (detonate) {
+      booster = 0;
+      detonate = false;
+    }
+    // Removing the projectile can itself drop a supported box.
     if (
-      time > 3.7 ||
-      (time > 1.35 &&
-        blocks.every((b) => b.broken || b.body.velocity.length() < 0.12) &&
-        (ball.position.x > 6 || ball.velocity.length() < 0.3))
+      !released &&
+      (time > 3.7 ||
+        (time > 1.35 && (ball.position.x > 6 || ball.velocity.length() < 0.3)))
     ) {
-      flying = false;
       world.removeBody(ball);
+      released = true;
+    }
+    if (released) {
+      // Dense stacks can jitter under load. After five seconds tolerate small
+      // solver fluctuations, but never skip the full settling interval.
+      const tolerance = time > 5 ? 0.45 : 0.14;
+      const resting = blocks.every(
+        (b) =>
+          b.broken ||
+          (b.body.velocity.length() < tolerance &&
+            b.body.angularVelocity.length() < tolerance * 1.3),
+      );
+      settled = resting && !destroyed.length ? settled + dt : 0;
+      if (settled > 0.22) {
+        flying = false;
+        booster = 0;
+        for (const b of blocks) {
+          b.x = b.body.position.x;
+          b.y = b.body.position.y;
+        }
+      }
     }
     return destroyed;
   }
   return {
+    get released() {
+      return released;
+    },
+    hero,
+    custom,
+    level,
+    get booster() {
+      return booster;
+    },
+    get extra() {
+      return extra;
+    },
+    get time() {
+      return time;
+    },
+    boost(i: number) {
+      if (flying || !shots || (i !== 0 && booster !== 0)) return false;
+      if (i === 0) {
+        shots++;
+        extra++;
+      } else booster = i;
+      return true;
+    },
     blocks,
     ball,
     step,
