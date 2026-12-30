@@ -61,8 +61,8 @@ function Spoon({ size: d }: { size: number }) {
           width: d * 0.78,
           height: d * 0.78,
           borderRadius: d,
-          backgroundColor: "#5827a0",
-          borderWidth: 4,
+          backgroundColor: "#ff60aa",
+          borderWidth: 2,
           borderColor: ink,
         }}
       />
@@ -94,7 +94,7 @@ function Spoon({ size: d }: { size: number }) {
             bottom: 0,
             width: d * 0.105,
             height: d * 0.59,
-            borderRadius: 30,
+            borderRadius: 32,
             backgroundColor: gold,
             borderWidth: 3,
             borderColor: ink,
@@ -172,19 +172,19 @@ export default function StoryCard({
       <Pop
         style={{
           width: Math.min(width * 0.94, u * 2.05),
-          borderRadius: 30,
+          borderRadius: 32,
           overflow: "hidden",
-          borderWidth: 4,
-          borderBottomWidth: 8,
+          borderWidth: 2,
+          borderBottomWidth: 4,
           borderColor: ink,
           flexDirection: "row",
-          backgroundColor: "#fff6d9",
+          backgroundColor: "#fffef1",
         }}
       >
         <View
           style={{
             width: "35%",
-            backgroundColor: "#138773",
+            backgroundColor: "#3155f5",
             justifyContent: "center",
             alignItems: "center",
             paddingVertical: 12,
@@ -193,7 +193,7 @@ export default function StoryCard({
         >
           <Text style={letter(u * 0.038, "#fff8ae")}>OWAMBE EXPRESS</Text>
           <Spoon size={u * 0.46} />
-          <Text style={letter(u * 0.066, "white")}>
+          <Text style={letter(u * 0.052, "white")}>
             The Missing{"\n"}Golden Spoon
           </Text>
         </View>
@@ -206,14 +206,14 @@ export default function StoryCard({
           }}
         >
           <View style={[s.row, { justifyContent: "space-between" }]}>
-            <Text style={letter(u * 0.038, "#64319b")}>
+            <Text style={letter(u * 0.038, "#6541ca")}>
               STOP {String(id).padStart(2, "0")} / 10
             </Text>
             <Text style={letter(u * 0.037, "#06695c")}>
               {locations[id - 1]}
             </Text>
           </View>
-          <Text style={[letter(u * 0.076), { textAlign: "left" }]}>
+          <Text style={[letter(u * 0.064), { textAlign: "left" }]}>
             {e.title}
           </Text>
           <View style={[s.row, { alignItems: "flex-start" }]}>

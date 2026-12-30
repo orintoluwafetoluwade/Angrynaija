@@ -1,3 +1,4 @@
+import { streetLights } from "./light";
 import { daylight } from "./surfaces";
 import { drawLength } from "./aiming";
 import * as T from "three";
@@ -24,28 +25,13 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
   engine.outputColorSpace = T.SRGBColorSpace;
   engine.toneMapping = T.ACESFilmicToneMapping;
   engine.toneMappingExposure = 1.04;
-  scene.add(new T.HemisphereLight(0xe3f2ff, 0xffbd92, 0.62));
+
   const rain = [2, 8].includes(level.id),
     hot = level.id === 7;
   const removeLight = daylight(scene, rain);
   const grip = { x: 0, y: 0, pixels: 0 },
     projected = new T.Vector3();
-  const sun = new T.DirectionalLight(
-    rain ? 0x99beff : hot ? 0xffcd68 : 0xffdfab,
-    rain ? 1.18 : hot ? 3.7 : 3.12,
-  );
-  sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, {
-    left: -10,
-    right: 10,
-    bottom: -9,
-    top: 9,
-  });
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.normalBias = 0.035;
-  engine.shadowMap.type = T.PCFSoftShadowMap;
-  sun.position.set(-8, 6.2, 4.7);
-  scene.add(sun);
+  const lighting = streetLights(scene, engine, rain, hot);
   const moving = actors(scene, g);
   let background: ReturnType<typeof street> | undefined,
     last = -1,
@@ -73,13 +59,7 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     viewHeight = 0,
   ) {
     if (last !== q) {
-      engine.shadowMap.enabled = sun.castShadow = q > 0;
-      const size = q === 2 ? 1024 : 512;
-      if (sun.shadow.mapSize.x !== size) {
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-        sun.shadow.mapSize.set(size, size);
-      }
+      lighting.quality(q);
       background?.dispose();
       background = street(scene, level, q);
       last = q;
@@ -170,7 +150,7 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
       removeLight();
       moving.dispose();
       background?.dispose();
-      sun.shadow.dispose();
+      lighting.dispose();
       engine.dispose();
     },
   };

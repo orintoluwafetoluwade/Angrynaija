@@ -8,10 +8,11 @@ import type { Custom } from "./Builder";
 import { items, crew } from "./crew";
 import { button, Mark, Tap } from "../ui";
 import { useAudioPlayer } from "expo-audio";
-import { ink, pink, mint, lilac, blue, gold, letter } from "../ui";
+import { field, ink, pink, mint, lilac, blue, gold, letter } from "../ui";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AppState,
+  Image,
   Platform,
   PanResponder,
   useWindowDimensions,
@@ -40,6 +41,23 @@ type Props = {
 const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
 const initial = { angle: 27, power: 74 };
+function BarArt({ top = false }: { top?: boolean }) {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Image
+        accessible={false}
+        resizeMode="stretch"
+        source={
+          top
+            ? require("../../assets/ui/brush-top.png")
+            : require("../../assets/ui/brush-bottom.png")
+        }
+        style={{ width: "100%", height: "100%" }}
+      />
+    </View>
+  );
+}
+
 export default function GameScene(props: Props) {
   const insets = useSafeAreaInsets();
   const viewport = useWindowDimensions();
@@ -467,13 +485,14 @@ export default function GameScene(props: Props) {
       setError(true);
     }
   }
-  const brass = "#ffbe54",
-    snow = "#faf6ed",
-    slate = "#213336";
+  const brass = "#ffcd35",
+    snow = "#fff9e6",
+    slate = "#fffef7";
   const type = (size: number, color = snow) => ({
     fontSize: size,
     color,
-    fontWeight: "700" as const,
+    fontFamily: size >= 16 ? "Fredoka" : "Lexend",
+    includeFontPadding: false,
   });
   function key(
     label: string,
@@ -483,6 +502,13 @@ export default function GameScene(props: Props) {
     description = label,
   ) {
     const step = label === "+" || label === "−";
+    const color = primary
+      ? "#d41942"
+      : step
+        ? "#fff"
+        : label === "HOLD" || label === "AUTO"
+          ? "#102344"
+          : "#963382";
     return (
       <Tap
         accessibilityLabel={description}
@@ -491,20 +517,32 @@ export default function GameScene(props: Props) {
         style={({ pressed }) => [
           styles.key,
           {
-            backgroundColor: primary ? brass : pressed ? "#415457" : slate,
-            opacity: disabled ? 0.46 : 1,
-            minWidth: primary ? (compact ? 72 : 106) : 48,
-            paddingHorizontal: compact ? 4 : 9,
-            borderBottomColor: primary ? "#bd7d24" : "#0a1214",
+            backgroundColor: color,
+            opacity: disabled ? 0.56 : 1,
+            minWidth: primary
+              ? compact
+                ? 74
+                : Math.min(146, viewport.width * 0.16)
+              : 48,
+            paddingHorizontal: step ? 0 : compact ? 4 : 9,
+            borderBottomWidth: pressed ? 0 : 3,
+            borderBottomColor: primary ? "#970c2b" : "#18171526",
+            transform: [{ translateY: pressed ? 2 : 0 }],
           },
         ]}
       >
         {step ? (
-          <Mark name={label === "+" ? "plus" : "minus"} color={snow} />
+          <Mark name={label === "+" ? "plus" : "minus"} color={field} />
         ) : (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            {primary && !compact && <Mark name="play" color="#152022" />}
-            <Text style={type(primary ? 20 : 13, primary ? "#152022" : snow)}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {primary && (
+              <Image
+                accessible={false}
+                source={require("../../assets/ui/bolt.png")}
+                style={{ width: compact ? 17 : 23, height: compact ? 21 : 28 }}
+              />
+            )}
+            <Text style={type(primary ? (compact ? 17 : 22) : 12, "white")}>
               {label}
             </Text>
           </View>
@@ -515,18 +553,19 @@ export default function GameScene(props: Props) {
   const points = g.gateScore + g.blocks.filter((b) => b.broken).length * 100;
   const remaining = g.gates.filter((gate) => gate.hp > 0).length;
   return (
-    <View style={{ flex: 1, backgroundColor: "#101c20" }}>
+    <View style={{ flex: 1, backgroundColor: field }}>
       <View
         style={[
           styles.row,
           { paddingVertical: 3, gap: 3, paddingHorizontal: 5 },
         ]}
       >
+        <BarArt top />
         <View style={{ flex: 1, paddingLeft: 5 }}>
-          <Text numberOfLines={1} style={type(compact ? 13 : 16)}>
+          <Text numberOfLines={1} style={type(compact ? 12 : 15, "white")}>
             {String(props.level.id).padStart(2, "0")} {props.level.title}
           </Text>
-          <Text numberOfLines={1} style={type(11, brass)}>
+          <Text numberOfLines={1} style={type(11, "white")}>
             {locations[props.level.id - 1]}
           </Text>
         </View>
@@ -537,10 +576,10 @@ export default function GameScene(props: Props) {
             onPress={() => selectMode(m)}
             style={[
               styles.lens,
-              { backgroundColor: mode === m ? "#246454" : slate },
+              { backgroundColor: mode === m ? "#102344" : slate },
             ]}
           >
-            <Text style={type(13)}>{m}</Text>
+            <Text style={type(13, mode === m ? snow : field)}>{m}</Text>
           </Tap>
         ))}
         <Tap
@@ -548,35 +587,35 @@ export default function GameScene(props: Props) {
           style={styles.lens}
           onPress={() => zoom(s.zoom / 1.2)}
         >
-          <Mark name="minus" color={snow} />
+          <Mark name="minus" color={ink} />
         </Tap>
         <Tap
           accessibilityLabel="Reset camera"
           style={styles.lens}
           onPress={resetView}
         >
-          <Text style={type(12, brass)}>Fit {scale}%</Text>
+          <Text style={type(12, ink)}>Fit {scale}%</Text>
         </Tap>
         <Tap
           accessibilityLabel="Zoom in"
           style={styles.lens}
           onPress={() => zoom(s.zoom * 1.2)}
         >
-          <Mark name="plus" color={snow} />
+          <Mark name="plus" color={ink} />
         </Tap>
         <Tap
           accessibilityLabel="Restart level"
           style={styles.lens}
           onPress={props.onReplay}
         >
-          <Mark name="retry" color={snow} />
+          <Mark name="retry" color={ink} />
         </Tap>
         <Tap
           accessibilityLabel="Pause"
-          style={styles.lens}
+          style={[styles.lens, { backgroundColor: gold }]}
           onPress={props.onPause}
         >
-          <Mark name="pause" color={snow} />
+          <Mark name="pause" color={ink} />
         </Tap>
       </View>
       <View style={{ flex: 1 }}>
@@ -618,13 +657,15 @@ export default function GameScene(props: Props) {
               {props.custom?.name ?? crew[props.hero].name} · {props.coins}{" "}
               coins
             </Text>
-            <Text style={type(12)}>
-              {compact ? g.shots + " balls · " : ""}
-              {points} pts ·{" "}
-              {remaining
-                ? remaining + " gate" + (remaining === 1 ? "" : "s")
-                : "Open"}
-            </Text>
+            <Pop key={points}>
+              <Text style={type(12)}>
+                {compact ? g.shots + " balls · " : ""}
+                {points} pts ·{" "}
+                {remaining
+                  ? remaining + " gate" + (remaining === 1 ? "" : "s")
+                  : "Open"}
+              </Text>
+            </Pop>
           </View>
           <View pointerEvents="none" style={[styles.notice, { flexShrink: 1 }]}>
             <Pop key={message}>
@@ -645,73 +686,111 @@ export default function GameScene(props: Props) {
                 }}
                 style={[
                   styles.lens,
-                  { backgroundColor: "#102225ee", opacity: busy ? 0.65 : 1 },
+                  {
+                    backgroundColor: [mint, blue, gold][i],
+                    borderBottomColor: "#18171526",
+                    opacity: busy ? 0.65 : 1,
+                  },
                 ]}
               >
-                <Text style={type(compact ? 10 : 12)}>
+                <Text style={type(compact ? 10 : 12, ink)}>
                   {i && i === g.booster ? "Ready!" : it.name}
                 </Text>
-                <Text style={type(10, brass)}>{it.cost} coins</Text>
+                <Text style={type(10, ink)}>{it.cost} coins</Text>
               </Tap>
             ))}
           </View>
         </View>
       </View>
-      <View style={styles.row}>
+      <View style={[styles.row, { paddingVertical: 2 }]}>
+        <BarArt />
         {!compact && (
-          <Pop key={g.shots}>
-            <Text style={type(14, brass)}>
-              {g.shots}/{props.level.balls + g.extra} balls
-            </Text>
+          <Pop
+            key={g.shots}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+          >
+            <Image
+              source={require("../../assets/ui/ball.png")}
+              style={{ width: 27, height: 27 }}
+            />
+            <View style={{ alignItems: "center" }}>
+              <Text style={type(17, "white")}>
+                {g.shots}/{props.level.balls + g.extra}
+              </Text>
+              <Text style={type(10, "white")}>Balls</Text>
+            </View>
           </Pop>
         )}
-        {key(
-          "−",
-          () => adjust({ ...aim, angle: aim.angle - 1 }),
-          false,
-          busy,
-          "Decrease angle",
-        )}
-        <View style={{ alignItems: "center" }}>
-          <Text style={type(10, "#95b6b2")}>ANGLE</Text>
-          <Text style={type(16)}>{aim.angle}°</Text>
+        <View style={[styles.cluster, { backgroundColor: "#154bc7" }]}>
+          {key(
+            "−",
+            () => adjust({ ...aim, angle: aim.angle - 1 }),
+            false,
+            busy,
+            "Decrease angle",
+          )}
+          <View style={{ alignItems: "center", width: compact ? 42 : 58 }}>
+            <Text style={type(10, "white")}>Angle</Text>
+            <Text style={type(18, "white")}>{aim.angle}°</Text>
+          </View>
+          {key(
+            "+",
+            () => adjust({ ...aim, angle: aim.angle + 1 }),
+            false,
+            busy,
+            "Increase angle",
+          )}
         </View>
-        {key(
-          "+",
-          () => adjust({ ...aim, angle: aim.angle + 1 }),
-          false,
-          busy,
-          "Increase angle",
-        )}
-        {key(
-          "−",
-          () => adjust({ ...aim, power: aim.power - 1 }),
-          false,
-          busy,
-          "Decrease power",
-        )}
-        <View style={{ alignItems: "center" }}>
-          <Text style={type(10, "#95b6b2")}>POWER</Text>
-          <Text style={type(16, aim.power === 100 ? brass : snow)}>
-            {aim.power}%
-          </Text>
-          <View style={{ width: 40, height: 3, backgroundColor: slate }}>
+        <View style={[styles.cluster, { backgroundColor: "#642ac5" }]}>
+          {key(
+            "−",
+            () => adjust({ ...aim, power: aim.power - 1 }),
+            false,
+            busy,
+            "Decrease power",
+          )}
+          <View style={{ alignItems: "center", width: compact ? 42 : 58 }}>
+            <Text style={type(10, "white")}>Power</Text>
+            <Text style={type(17, "white")}>{aim.power}%</Text>
             <View
               style={{
-                height: 3,
-                width: aim.power * 0.4,
-                backgroundColor: brass,
+                flexDirection: "row",
+                gap: 1,
+                transform: [{ skewX: "-12deg" }],
               }}
-            />
+            >
+              {Array.from({ length: 8 }, (_, i) => (
+                <View
+                  key={i}
+                  style={{
+                    backgroundColor: "#ffffff44",
+                    width: compact ? 4 : 5,
+                    height: 5,
+                    borderRadius: 1,
+                    overflow: "hidden",
+                  }}
+                >
+                  <View
+                    style={{
+                      height: 5,
+                      width:
+                        Math.max(0, Math.min(1, aim.power * 0.08 - i)) *
+                        (compact ? 4 : 5),
+                      backgroundColor: i < 5 ? "#56ffec" : "#ffe63c",
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
           </View>
+          {key(
+            "+",
+            () => adjust({ ...aim, power: aim.power + 1 }),
+            false,
+            busy,
+            "Increase power",
+          )}
         </View>
-        {key(
-          "+",
-          () => adjust({ ...aim, power: aim.power + 1 }),
-          false,
-          busy,
-          "Increase power",
-        )}
         {key(
           manual ? "HOLD" : "AUTO",
           () => {
@@ -817,11 +896,17 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     borderWidth: 4,
     borderColor: ink,
-    backgroundColor: "#fff4da",
+    backgroundColor: "#fffef5",
     padding: 12,
     alignItems: "center",
     gap: 7,
     maxWidth: "98%",
+  },
+  cluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 40,
+    padding: 2,
   },
   lens: {
     paddingHorizontal: 6,
@@ -829,11 +914,13 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#213336",
-    borderRadius: 11,
+    backgroundColor: "#fffef7",
+    borderRadius: 27,
+    borderBottomWidth: 3,
+    borderColor: "#1817151a",
   },
   row: {
-    backgroundColor: "#101c20",
+    backgroundColor: field,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-evenly",
@@ -841,15 +928,17 @@ const styles = StyleSheet.create({
   },
   key: {
     height: 48,
-    borderRadius: 12,
+    borderRadius: 30,
     alignItems: "center",
     justifyContent: "center",
     borderBottomWidth: 3,
   },
   notice: {
-    backgroundColor: "#101e21de",
+    backgroundColor: "#181715ec",
     paddingHorizontal: 9,
     paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: 22,
+    borderLeftWidth: 0,
+    borderColor: mint,
   },
 });

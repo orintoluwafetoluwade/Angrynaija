@@ -94,3 +94,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Arcade interface
+
+- [Bungee Regular](https://github.com/google/fonts/tree/main/ofl/bungee) — SIL Open Font License 1.1, bundled in assets/fonts/Bungee-OFL.txt.
+- [Russo One Regular](https://github.com/google/fonts/tree/main/ofl/russoone) — SIL Open Font License 1.1, bundled in assets/fonts/RussoOne-OFL.txt.
+- assets/ui/express.png and assets/ui/lagoon.png — original danfo and Lagos sunset illustrations created for Happy Naija. No third-party artwork.
+
+## Lime interface
+
+- [Lexend](https://github.com/google/fonts/tree/main/ofl/lexend) — weight 650 static instance, SIL Open Font License 1.1, included in assets/fonts/Lexend-OFL.txt.
+- [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) — weight 700, normal width static instance, SIL Open Font License 1.1, included in assets/fonts/Fredoka-OFL.txt.
+- assets/ui/stickers.png and assets/ui/ball.png — original vector illustrations drawn for Happy Naija. The Ajuju website was used for visual direction only.
+- assets/ui/pad.png, coin.png, bolt.png, levels.png and cup.png — original gamepad, star coin, lightning, steps and trophy artwork drawn for Happy Naija. No external asset packs.
+- assets/ui/green-rush.png — original green sunburst and arcade confetti illustration created for Happy Naija.
+- assets/ui/brush-top.png and assets/ui/brush-bottom.png — original painted strokes and arcade confetti made for the gameplay bars.

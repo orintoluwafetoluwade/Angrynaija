@@ -4,7 +4,7 @@ import { finish } from "./surfaces";
 import { drawLength } from "./aiming";
 import { casting } from "./hardSurface";
 import { neighbourhood, breeze } from "./neighbourhood";
-import { contacts } from "./light";
+import { contacts, solidDepth } from "./light";
 import { skins, contactGate, ballRadius } from "./barriers";
 import { district, weather } from "./locations";
 import { sign, targetNames } from "./labels";
@@ -31,6 +31,7 @@ export function batch(scene: T.Scene, n: number, quality = 2, dynamic = false) {
   const timber = dynamic ? finish("wood", quality) : null;
   const iron = dynamic ? finish("iron", quality) : null;
   const plaster = !dynamic && n > 200 ? finish("wall", quality, 2, 1) : null;
+  const depth = solidDepth();
   const meshes = [
     new T.BoxGeometry(),
     new T.SphereGeometry(0.5, quality === 0 ? 7 : 10, quality === 0 ? 5 : 7),
@@ -61,6 +62,7 @@ export function batch(scene: T.Scene, n: number, quality = 2, dynamic = false) {
     m.count = 0;
     m.frustumCulled = false;
     m.castShadow = true;
+    if (index < 2) m.customDepthMaterial = depth;
     m.receiveShadow = true;
     scene.add(m);
     return m;
@@ -119,6 +121,7 @@ export function batch(scene: T.Scene, n: number, quality = 2, dynamic = false) {
         m.geometry.dispose();
         m.dispose();
       }
+      depth.dispose();
       mat.dispose();
       if (dynamic) enamel.dispose();
       timber?.dispose();
@@ -550,7 +553,7 @@ export function actors(scene: T.Scene, g: Game) {
       const t = (flash[i] = Math.min(1, flash[i] + delta * 2));
       const x = gate.x + 0.14 * Math.sin(32 * t) * (1 - t) ** 2;
       const color = t < 0.17 ? cream : paint;
-      shade.at(x + 0.24, -0.08, 2.15, 2);
+      shade.at(x, 0, 1.85, 2.12);
       p(ink, x, 0.08, 0, 0.92, 0.16, 1.38);
       p(trim, x, h / 2, 0, 0.31, h, 1.02);
       const n = Math.ceil(h / 0.52);
@@ -801,7 +804,13 @@ export function actors(scene: T.Scene, g: Game) {
           ? ((i * 8 + time * 4.1) % 32) - 16
           : 16 - ((time * 2.45 + 4 + (i === 2 ? 16 : 0)) % 32),
         z = bike ? -2.18 : -3.95;
-      shade.at(x, z, bike ? 2.2 : 4, bike ? 1 : 1.95, 0.026);
+      shade.at(
+        x,
+        z,
+        bike ? 2.2 : 4,
+        bike ? 1 : 1.95,
+        [2, 8].includes(g.level.id) ? 0.026 : 0.003,
+      );
       for (const a of [-1, 1]) {
         const u = x + a * (bike ? 0.49 : 0.83),
           f = z + (bike ? 0 : 0.57);
@@ -899,7 +908,8 @@ export function actors(scene: T.Scene, g: Game) {
     const heroX = -6.06;
     const gripX = -5 + draw * Math.cos((aim.angle * Math.PI) / 180);
     const gripY = 1.1 + draw * Math.sin((aim.angle * Math.PI) / 180);
-    shade.at(heroX, 0, 1.95, 1.18);
+    for (const side of [-1, 1])
+      shade.at(heroX + side * 0.264 + 0.05, side * 0.075, 0.76, 0.46);
     shade.at(-5, 0, 1.4, 1.18);
     const cleared = g.blocks.every((v) => v.broken);
     person(
@@ -955,11 +965,12 @@ export function actors(scene: T.Scene, g: Game) {
     pan: number,
   ) {
     b.reset();
-    shade.reset();
+    shade.reset(q);
     powder.reset();
     if (![2, 5, 8, 9].includes(g.level.id))
-      shade.at(16 - ((time * 2.45 + 12) % 32), -4, 5.3, 2.1, 0.018);
-    if (g.flying && !g.released) shade.at(g.ball.position.x, 0, 0.72, 0.54);
+      shade.at(16 - ((time * 2.45 + 12) % 32), -4, 5.3, 2.1, 0.003);
+    if (g.flying && !g.released && !q)
+      shade.at(g.ball.position.x, 0, 0.72, 0.54);
     life(time, delta, q, pan);
     roadworks(time, delta);
     lift(delta);
@@ -1060,7 +1071,7 @@ export function actors(scene: T.Scene, g: Game) {
       const m = root.matrix,
         tier = tiers[target.material];
       labels.set(i, m);
-      if (y < 0.92) shade.at(x + 0.09, z, 2.12, 1.92);
+      if (y < 0.92) shade.at(x, z, 2.04, 1.88);
       p(
         shock < 0.21 ? 0xffedaa : tier.color,
         0,

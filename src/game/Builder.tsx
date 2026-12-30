@@ -144,7 +144,7 @@ export default function Builder({
     >
       <View style={[s.row, { gap: 12, flexWrap: "wrap" }]}>
         <View style={{ alignItems: "center", gap: 5 }}>
-          <Text style={letter(25)}>My shooter</Text>
+          <Text style={letter(22, "white")}>My shooter</Text>
           <Avatar look={look} size={Math.min(width * 0.34, height * 0.57)} />
           <TextInput
             value={name}
@@ -165,7 +165,7 @@ export default function Builder({
             borderWidth: 3,
             borderRadius: 28,
             borderColor: ink,
-            backgroundColor: "#fff4d8",
+            backgroundColor: "#fff5df",
             gap: 10,
           }}
         >

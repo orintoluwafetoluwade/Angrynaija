@@ -8,14 +8,21 @@ import {
   Text,
   TextStyle,
 } from "react-native";
-export const ink = "#132326",
-  pink = "#e99574",
-  gold = "#ffbf51",
-  mint = "#86ccb3",
-  lilac = "#dbcbb2",
-  blue = "#99c6d3";
+export const ink = "#181715",
+  pink = "#ff60aa",
+  gold = "#ffdb40",
+  mint = "#50f0b1",
+  field = "#008751",
+  lilac = "#cbb3ff",
+  blue = "#79deff";
 export function letter(fontSize: number, color = ink): TextStyle {
-  return { fontFamily: "Lilita", fontSize, color, textAlign: "center" };
+  return {
+    fontFamily: fontSize >= 22 ? "Fredoka" : "Lexend",
+    includeFontPadding: false,
+    fontSize,
+    color,
+    textAlign: "center",
+  };
 }
 export function button(
   title: string,
@@ -23,6 +30,7 @@ export function button(
   color = mint,
   size = 17,
   disabled = false,
+  foreground = color === ink ? "white" : ink,
 ) {
   const mark =
     title === "↻"
@@ -43,22 +51,21 @@ export function button(
       onPress={press}
       style={({ pressed }) => ({
         backgroundColor: color,
-        borderColor: ink,
-        borderWidth: 2.5,
-        borderBottomWidth: pressed ? 2 : 5,
+        borderBottomWidth: pressed ? 0 : 3,
+        borderColor: color === ink ? "#080808" : "#15110024",
         opacity: disabled ? 0.58 : 1,
-        borderRadius: 15,
+        borderRadius: 99,
         minWidth: 48,
-        height: Math.max(48, size * 2 + 12),
-        paddingHorizontal: size > 20 ? 32 : 13,
+        height: Math.max(48, size * 2 + 14),
+        paddingHorizontal: size > 20 ? 48 : 14,
         justifyContent: "center",
         alignItems: "center",
         transform: [{ scale: pressed ? 0.94 : 1 }],
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-        {mark && <Mark name={mark} />}
-        {!!text && <Text style={letter(size)}>{text}</Text>}
+        {mark && <Mark name={mark} color={foreground} />}
+        {!!text && <Text style={letter(size, foreground)}>{text}</Text>}
       </View>
     </Tap>
   );
@@ -176,15 +183,15 @@ export function Tap({
   const animate = (toValue: number) =>
     Animated.spring(value, {
       toValue,
-      speed: 42,
-      bounciness: 5,
+      speed: 34,
+      bounciness: 8,
       useNativeDriver: Platform.OS !== "web",
     }).start();
   return (
     <Pressable
       accessibilityRole="button"
       {...props}
-      onPressIn={() => animate(0.88)}
+      onPressIn={() => animate(0.92)}
       onPressOut={() => animate(1)}
     >
       <Animated.View

@@ -10,8 +10,19 @@ type Tile = Exclude<keyof typeof pack, "light">;
 const pixels = new Map<Tile, Uint8Array<ArrayBuffer>>();
 function texture(name: Tile, linear = false) {
   const { bytes, w, h } = pack[name];
-  if (!pixels.has(name))
-    pixels.set(name, inflateSync(toByteArray(bytes)).slice());
+  if (!pixels.has(name)) {
+    const data = inflateSync(toByteArray(bytes)).slice();
+    // Roll off the near-black creases in the repeating asphalt albedo once,
+    // before mip generation. Preserve the grain and separate modelled cracks.
+    if (name === "road") {
+      for (let i = 0; i < data.length; i += 4) {
+        const lift = Math.max(0, 72 - data[i + 1]) * 0.82;
+        for (let c = i; c < i + 3; c++)
+          data[c] = Math.min(255, Math.round(data[c] + lift));
+      }
+    }
+    pixels.set(name, data);
+  }
   const tex = new T.DataTexture(pixels.get(name)!, w, h);
   tex.colorSpace = linear ? T.NoColorSpace : T.SRGBColorSpace;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
@@ -34,7 +45,7 @@ export function finish(id: Surface, q: number, rx = 1, ry = 1) {
     roughness: steel ? 0.76 : 0.96,
   });
   if (normalMap) {
-    mat.normalScale.setScalar(id === "road" ? 1.6 : 0.8);
+    mat.normalScale.setScalar(id === "road" ? 0.92 : 0.8);
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",

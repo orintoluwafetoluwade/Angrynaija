@@ -8,7 +8,7 @@ export function contacts(scene: T.Scene) {
     const x = ((i % size) + 0.5) / 16 - 1,
       y = (Math.floor(i / size) + 0.5) / 16 - 1;
     pixels.set(
-      [255, 255, 255, Math.round(140 * Math.max(0, 1 - x * x - y * y) ** 2)],
+      [255, 255, 255, Math.round(115 * Math.max(0, 1 - x * x - y * y) ** 2)],
       4 * i,
     );
   }
@@ -17,7 +17,7 @@ export function contacts(scene: T.Scene) {
   map.needsUpdate = true;
   const mat = new T.MeshBasicMaterial({
     map,
-    color: 0x421e32,
+    color: 0x39261b,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
@@ -29,7 +29,8 @@ export function contacts(scene: T.Scene) {
   scene.add(mesh);
   const matrix = new T.Matrix4();
   return {
-    reset() {
+    reset(q: number) {
+      mat.opacity = q ? 0.72 : 0.94;
       mesh.count = 0;
     },
     at(x: number, z: number, w: number, d: number, y = 0.008) {
@@ -48,4 +49,79 @@ export function contacts(scene: T.Scene) {
       map.dispose();
     },
   };
+}
+
+// Keep the shadow frustum fixed in world space as the player pans and rotates.
+// A broad unshadowed fill preserves the warm side light on vertical surfaces.
+export function streetLights(
+  scene: T.Scene,
+  engine: T.WebGLRenderer,
+  rain: boolean,
+  hot: boolean,
+) {
+  const tint = rain ? 0x99beff : hot ? 0xffcd68 : 0xffdfab;
+  const energy = rain ? 1.18 : hot ? 3.7 : 3.12;
+  const sky = new T.HemisphereLight(0xfff3df, 0xffc89d, rain ? 0.77 : 0.92);
+  const fill = new T.DirectionalLight(tint, energy * 0.4);
+  fill.position.set(-8, 5, 5);
+  const sun = new T.DirectionalLight(tint, energy * 0.43);
+  sun.target.position.set(0, 0, -3);
+  sun.position.set(-7.5, 14, 0.45);
+  scene.add(sky, fill, sun, sun.target);
+  const shadow = sun.shadow;
+  Object.assign(shadow.camera, {
+    left: -11,
+    right: 11,
+    bottom: -11,
+    top: 11,
+    near: 1,
+    far: 30,
+  });
+  shadow.camera.updateProjectionMatrix();
+  shadow.intensity = rain ? 0.52 : 0.86;
+  shadow.bias = -0.00018;
+  engine.shadowMap.type = T.PCFSoftShadowMap;
+  return {
+    quality(q: number) {
+      engine.shadowMap.enabled = sun.castShadow = q > 0;
+      const size = q === 2 ? 1024 : 512;
+      // Less than half a texel of normal offset keeps small contacts attached.
+      shadow.normalBias = (0.42 * 22) / size;
+      if (shadow.mapSize.x !== size) {
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.mapSize.set(size, size);
+      }
+    },
+    dispose() {
+      shadow.dispose();
+      scene.remove(sky, fill, sun, sun.target);
+    },
+  };
+}
+
+// Thin decoration, wires and guide dots are sub-texel
+// casters. Skip them in the depth pass without adding colour-pass draw calls.
+export function solidDepth() {
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+  depth.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      `
+      #include <project_vertex>
+      #ifdef USE_INSTANCING
+        vec3 a = instanceMatrix[0].xyz;
+        vec3 b = instanceMatrix[1].xyz;
+        vec3 c = instanceMatrix[2].xyz;
+        float smallest = min(dot(a,a), min(dot(b,b),dot(c,c)));
+        // Broad horizontal leaves have enough area for a stable silhouette.
+        bool leaf = instanceMatrix[3].y > 3.0 && instanceMatrix[3].z < -3.8 &&
+          dot(b,b) < 0.004 && dot(a,a) > 0.025 && dot(a,a) < 0.11 && dot(c,c) > 0.025;
+        if (!leaf && (smallest < 0.0081 || max(dot(a,a),max(dot(b,b),dot(c,c))) < 0.04))
+          gl_Position = vec4(2.,2.,2.,1.);
+      #endif
+    `,
+    );
+  };
+  return depth;
 }
