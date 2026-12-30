@@ -1,0 +1,96 @@
+# Our Streets art credits
+
+## New third-party artwork
+
+All five items are sourced from [Poly Haven](https://polyhaven.com/license) under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The game bundles resized and colour-adjusted derivatives for offline use.
+
+| Source | Use | Licence |
+| --- | --- | --- |
+| [Asphalt 02](https://polyhaven.com/a/asphalt_02) | Road and playing surface | CC0 1.0 |
+| [Rough Plaster 03](https://polyhaven.com/a/rough_plaster_03) | Weathered shopfronts and sandy verge | CC0 1.0 |
+| [Wood Planks Dirt](https://polyhaven.com/a/wood_planks_dirt) | Crates, framing and splinters | CC0 1.0 |
+| [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02) | Gate panels and reinforced frames | CC0 1.0 |
+| [Kloofendal 48d Partly Cloudy Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Sky and diffuse irradiance from the HDR panorama | CC0 1.0 |
+
+The geometry in anatomy.ts, hardSurface.ts, people.ts and neighbourhood.ts, the UI marks, and the procedural contact and dust textures are original project work. The danfo uses the project's existing mesh. No external character meshes or motion capture clips were added.
+
+## Material packing
+
+Use the Poly Haven 1K JPG Diffuse, nor_gl and Rough maps named by asset ID followed by an underscore and the map name, plus the 1K HDR file named kloofendal_48d_partly_cloudy_puresky_hdri.hdr. Run `node tools/materials.mjs <directory>` with ImageMagick convert available. The packer quantizes colour, stores roughness in the normal map alpha channel, projects the sky to spherical harmonics and compresses the result to src/game/materials.json.
+
+## Direct dependencies added for the visual passes
+
+- [fflate](https://github.com/101arrowz/fflate) 0.8.3, MIT
+- [base64-js](https://github.com/beatgammit/base64-js) 1.5.1, MIT
+- [react-native-safe-area-context](https://github.com/AppAndFlow/react-native-safe-area-context) 5.6.2, MIT
+
+### fflate
+
+MIT License
+
+Copyright (c) 2026 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+### base64-js
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Jameson Little
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+### react-native-safe-area-context
+
+MIT License
+
+Copyright (c) 2019 Th3rd Wave
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,4 +1,4 @@
-# Angry Naija
+# Happy Naija
 
 Landscape physics puzzle for Expo SDK 54 and React Native 0.81. The app uses Three.js on Expo GL, with Cannon-es fixed-step rigid bodies constrained to the aiming plane.
 

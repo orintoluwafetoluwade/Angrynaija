@@ -1,5 +1,20 @@
 import { game, trajectory, dt } from "./src/game/physics";
 import { LEVELS } from "./src/data/levels";
+import { obstructionLayers } from "./src/game/barriers";
+// Recorded, booster-free shot sequences after breaking the gates.
+const paths = [
+  [7, 8, 13],
+  [8, 9, 8],
+  [8, 8, 12],
+  [4, 7, 13, 12],
+  [9, 6, 9, 14, 11],
+  [9, 9, 6, 9, 9],
+  [8, 8, 11, 9, 8, 11],
+  [9, 9, 6, 9, 12, 15],
+  [11, 11, 7, 14, 14, 14],
+  [11, 11, 5, 8, 8, 11, 11],
+];
+let priorRatio = Infinity;
 for (const l of LEVELS) {
   const g = game(l);
   const miss = { angle: 5, power: 15 };
@@ -12,26 +27,36 @@ for (const l of LEVELS) {
   while (g.flying) g.step();
   if (g.blocks.some((b) => b.broken)) throw Error("Unexpected damage");
   const p = game(l);
-  const path = [];
-  for (let i = 0; i < l.balls && p.blocks.some((b) => !b.broken); i++) {
-    const b = p.blocks
-      .filter((b) => !b.broken)
-      .sort((a, b) => a.body.position.y - b.body.position.y)[0];
-    const x = b.body.position.x + 5,
-      y = b.body.position.y - 1.1;
-    const angle = Math.round(
-      (Math.atan(
-        (196 - Math.sqrt(196 ** 2 - 10 * (10 * x * x + 392 * y))) / (10 * x),
-      ) *
-        180) /
-        Math.PI,
-    );
-    path.push(angle);
-    p.shoot({ angle, power: 97 });
-    while (p.flying) p.step();
+  const layers =
+    p.gates.reduce((n, g) => n + g.hp, 0) +
+    p.blocks.reduce((n, b) => n + b.frame, 0);
+  if (
+    layers !== obstructionLayers(l.id, l.targets.length) ||
+    l.balls / layers >= priorRatio
+  )
+    throw Error("Non-decreasing ball allowance per barrier layer on " + l.id);
+  priorRatio = l.balls / layers;
+  for (const gate of p.gates) {
+    while (gate.hp && p.shots) finishShot(p, 0, 97);
+    if (gate.hp) throw Error("Gate still standing on " + l.id);
+  }
+  for (const angle of paths[l.id - 1]) {
+    if (!p.shots) throw Error("Out of balls on " + l.id);
+    finishShot(p, angle, l.id === 5 ? 100 : 97);
   }
   if (p.blocks.some((b) => !b.broken)) throw Error("Uncleared level " + l.id);
-  console.log("Cleared", l.id, path);
+  if (p.boost(1)) throw Error("Offered continuation after a win");
+  console.log(
+    l.id,
+    l.balls,
+    "balls",
+    layers,
+    "layers",
+    priorRatio.toFixed(4),
+    "ratio",
+    p.shots,
+    "left",
+  );
 }
 
 // Regression: this low shot left a sleeping target in the air.
@@ -45,6 +70,7 @@ function finishShot(
   if (round.flying) throw Error("Turn never settled");
 }
 const low = game(LEVELS[0]);
+for (const gate of low.gates) gate.hp = 0;
 finishShot(low, 0, 55);
 for (const b of low.blocks) {
   if (b.broken || b.body.position.y < 0.8) continue;
@@ -54,22 +80,43 @@ for (const b of low.blocks) {
       (c) =>
         !c.broken &&
         c !== b &&
-        Math.abs(p.x - c.body.position.x) < 1.15 &&
-        Math.abs(p.y - c.body.position.y - 0.92) < 0.14,
+        Math.abs(p.x - c.body.position.x) <
+          (b.frame ? 0.64 : 0.56) + (c.frame ? 0.64 : 0.56) + 0.03 &&
+        Math.abs(
+          p.y -
+            c.body.position.y -
+            (b.frame ? 0.535 : 0.46) -
+            (c.frame ? 0.535 : 0.46),
+        ) < 0.14,
     )
   )
     throw Error("Floating target");
 }
-const perfect = game(LEVELS[0]);
-finishShot(perfect, 15, 97);
-if (perfect.blocks.some((b) => !b.broken) || perfect.shots !== 2)
-  throw Error("One-ball clear regression");
-const government = game(LEVELS[8]);
-for (const [i, a] of [4, 11, 6].entries()) {
-  finishShot(government, a, 97);
-  if (government.blocks[0].hp !== 2 - i)
-    throw Error("Concrete lost incorrect HP");
+// The old weak spot must stop the ball exactly like any other gate hit.
+for (const angle of [0, 15, 27]) {
+  const shot = game(LEVELS[0]);
+  finishShot(shot, angle, 97);
+  if (
+    shot.gateScore !== 150 ||
+    shot.blocks.some((b) => b.broken || b.damaged || b.frame !== 1)
+  )
+    throw Error("Ordinary shot pierced a gate");
 }
+const government = game(LEVELS[8]);
+for (const gate of government.gates) gate.hp = 0; // Isolate concrete damage.
+for (const [i, expected] of [3, 3, 3, 2, 1, 0].entries()) {
+  finishShot(government, 7, 97);
+  if (government.blocks[0].hp !== expected)
+    throw Error("Concrete damage on shot " + (i + 1));
+}
+const protectedBox = low.blocks[4];
+if (
+  protectedBox.frame !== 0 ||
+  protectedBox.hp !== 1 ||
+  protectedBox.broken ||
+  low.blocks[5].frame !== 1
+)
+  throw Error("Each brace must protect only its own box");
 
 // A paid continuation supplies exactly one shot without rebuilding the level.
 for (const i of [0, 1, 2]) {
@@ -77,8 +124,14 @@ for (const i of [0, 1, 2]) {
   while (round.shots) finishShot(round, 5, 15);
   const target = round.blocks[0];
   target.hp = 1;
-  if (!round.boost(i) || round.shots !== 1 || round.extra !== 1 ||
-      round.booster !== i || round.blocks[0] !== target || target.hp !== 1)
+  if (
+    !round.boost(i) ||
+    round.shots !== 1 ||
+    round.extra !== 1 ||
+    round.booster !== i ||
+    round.blocks[0] !== target ||
+    target.hp !== 1
+  )
     throw Error("Failed to continue with booster " + i);
   round.shoot({ angle: 5, power: 15 });
   if (!round.flying || round.boost(i)) throw Error("Purchase during flight");
@@ -86,4 +139,28 @@ for (const i of [0, 1, 2]) {
   if (round.flying || Number(round.shots) || round.booster || !round.boost(i))
     throw Error("Failed to offer another shot after a miss");
 }
-if (perfect.boost(1)) throw Error("Offered continuation after a win");
+
+// A noncritical hit should be spent at the gate, even from above.
+for (const angle of [0, 77]) {
+  const round = game(LEVELS[0]);
+  finishShot(round, angle, 97);
+  if (
+    round.gates[0].hp ||
+    round.gateScore !== 150 ||
+    round.blocks.some((b) => b.damaged)
+  )
+    throw Error("Gate bypassed at angle " + angle);
+}
+const steel = game(LEVELS[3]);
+finishShot(steel, 0, 97);
+if (steel.gates[0].hp !== 1 || steel.gateScore !== 0)
+  throw Error("Steel resistance");
+finishShot(steel, 0, 97);
+if (Number(steel.gateScore) !== 150) throw Error("Gate scored more than once");
+for (const booster of [1, 2]) {
+  const p = game(LEVELS[3]);
+  p.boost(booster);
+  finishShot(p, 7, 97);
+  if (p.gates[0].hp || !p.blocks.some((b) => b.damaged))
+    throw Error("Boost failed to penetrate");
+}

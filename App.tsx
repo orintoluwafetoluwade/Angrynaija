@@ -1,3 +1,12 @@
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import StoryCard from "./src/game/StoryCard";
+import { episodes } from "./src/game/story";
+import { obstructionLayers } from "./src/game/barriers";
 import { Pop, Route, Shower, stops } from "./src/game/Party";
 import { locations } from "./src/game/locations";
 import Builder, { Avatar, Custom } from "./src/game/Builder";
@@ -20,6 +29,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   StatusBar,
+  Platform,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
@@ -46,17 +56,33 @@ const initial: Save = {
   badges: [],
 };
 export default function App() {
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: ink }}>
+        <GameApp />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+function GameApp() {
   const [save, setSave] = useState<Save>(initial),
     [ready, setReady] = useState(false),
     [screen, setScreen] = useState<
-      "build" | "pick" | "home" | "levels" | "game" | "result" | "rewards"
+      | "story"
+      | "build"
+      | "pick"
+      | "home"
+      | "levels"
+      | "game"
+      | "result"
+      | "rewards"
     >("home"),
     [levelId, setLevelId] = useState(1),
     [won, setWon] = useState(false),
     [paused, setPaused] = useState(false),
     [musicEnabled, setMusicEnabled] = useState(true),
     [soundEnabled, setSoundEnabled] = useState(true),
-    [audioStarted, setAudioStarted] = useState(false),
+    [musicPlaying, setMusicPlaying] = useState(false),
     [resultReward, setResultReward] = useState<{
       score: number;
       bonus: number;
@@ -67,14 +93,21 @@ export default function App() {
     } | null>(null);
   const active = LEVELS[levelId - 1];
   const [hero, select] = useState(0);
+  const [page, setPage] = useState(1);
+  const [guess, setGuess] = useState<number>();
+  const chapter = (id: number) => {
+    playSfx(tapPlayer);
+    setLevelId(id);
+    setPage(id);
+    setGuess(undefined);
+    setScreen("story");
+  };
   const pick = (id: number) => {
     setLevelId(id);
     setScreen("pick");
   };
   const [gameInstance, setGameInstance] = useState(0);
-  const musicPlayer = useAudioPlayer(
-    require("./assets/audio/naija-groove.wav"),
-  );
+  const musicPlayer = useAudioPlayer(require("./assets/audio/danfo-dash.mp3"));
   const tapPlayer = useAudioPlayer(require("./assets/audio/ui-tap.wav"));
   const clearPlayer = useAudioPlayer(require("./assets/audio/level-clear.wav"));
   const impacts = {
@@ -97,17 +130,35 @@ export default function App() {
       interruptionMode: "mixWithOthers",
     }).catch(() => {});
     musicPlayer.loop = true;
-    musicPlayer.volume = 0.24;
+    musicPlayer.volume = 0.36;
     tapPlayer.volume = 0.35;
     clearPlayer.volume = 0.55;
   }, []);
+  const shouldPlay = ready && musicEnabled && !paused && screen !== "result";
   useEffect(() => {
-    if (audioStarted && musicEnabled && !paused && screen !== "result") {
-      musicPlayer.play();
-    } else {
-      musicPlayer.pause();
-    }
-  }, [audioStarted, musicEnabled, paused, screen]);
+    const listener = musicPlayer.addListener(
+      "playbackStatusUpdate",
+      (status) => {
+        setMusicPlaying(status.playing);
+      },
+    );
+    return () => listener.remove();
+  }, [musicPlayer]);
+  useEffect(() => {
+    if (shouldPlay) musicPlayer.play();
+    else musicPlayer.pause();
+  }, [musicPlayer, shouldPlay]);
+  // Browsers may require a user gesture before the first audible play.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !shouldPlay || musicPlaying) return;
+    const unlock = () => musicPlayer.play();
+    window.addEventListener("click", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("click", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [musicPlayer, shouldPlay, musicPlaying]);
   useEffect(() => {
     AsyncStorage.getItem(KEY)
       .then((v) => {
@@ -129,7 +180,6 @@ export default function App() {
     if (ready) AsyncStorage.setItem(KEY, JSON.stringify(save)).catch(() => {});
   }, [save, ready]);
   const start = (id: number) => {
-    setAudioStarted(true);
     setGameInstance((v) => v + 1);
     setLevelId(id);
     setWon(false);
@@ -146,7 +196,7 @@ export default function App() {
       () => {},
     );
   };
-  const clear = (shotsLeft: number) => {
+  const clear = (shotsLeft: number, gateScore = 0) => {
     if (won) return;
     setWon(true);
     playSfx(clearPlayer);
@@ -156,7 +206,11 @@ export default function App() {
     const earnedStars = shotsLeft > 0 ? 3 : 2;
     const bonus = shotsLeft === active.balls - 1 ? 500 : 0;
     const score =
-      bonus + active.targets.length * 100 + levelId * 1000 + shotsLeft * 250;
+      gateScore +
+      bonus +
+      active.targets.length * 100 +
+      levelId * 1000 +
+      shotsLeft * 250;
     const coins = (firstClear ? 100 + levelId * 10 : 25) + shotsLeft * 15;
     const newBadges: string[] = [];
     if (completedCount >= 1 && !save.badges.includes("FIRST WIN"))
@@ -197,16 +251,18 @@ export default function App() {
   const [loaded, fontError] = useFonts({
     Lilita: require("@expo-google-fonts/lilita-one/400Regular/LilitaOne_400Regular.ttf"),
   });
-  const { width: w, height: h } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const w = width - insets.left - insets.right,
+    h = height - insets.top - insets.bottom;
   const unit = Math.min(h, w * 0.55),
-    t = unit / 400;
+    t = Math.min(unit / 400, Math.max(0.48, (h - 130) / 255));
   const colors = [gold, mint, pink, blue, lilac];
   const home = () => {
     setPaused(false);
     setScreen("home");
   };
   const sound = () => {
-    setAudioStarted(true);
     setMusicEnabled(!musicEnabled);
   };
   const stage = (n: number) => String(n).padStart(2, "0");
@@ -286,9 +342,27 @@ export default function App() {
       {screen === "home" && (
         <>
           <View
-            style={[styles.row, { position: "absolute", top: 10, right: 20 }]}
+            style={[
+              styles.row,
+              { position: "absolute", top: 10, right: 20, zIndex: 2 },
+            ]}
           >
-            {button(musicEnabled ? "Music on" : "Music off", sound, lilac, 15)}
+            {button(
+              musicPlaying
+                ? "♫ Playing"
+                : musicEnabled
+                  ? "Play music"
+                  : "Music off",
+              () => {
+                if (musicPlaying) setMusicEnabled(false);
+                else {
+                  setMusicEnabled(true);
+                  musicPlayer.play();
+                }
+              },
+              musicPlaying ? mint : lilac,
+              15,
+            )}
             {button(
               soundEnabled ? "SFX on" : "SFX off",
               () => setSoundEnabled(!soundEnabled),
@@ -304,7 +378,7 @@ export default function App() {
                   marginBottom: 14 * t,
                 }}
               >
-                {["ANGRY", "NAIJA"].map((v, i) => (
+                {["HAPPY", "NAIJA"].map((v, i) => (
                   <View key={v} style={{ height: t * 82 }}>
                     {[
                       [0, 6],
@@ -335,10 +409,8 @@ export default function App() {
                   </View>
                 ))}
               </View>
-              <Text style={letter(17 * t)}>
-                Owambe Express • 10 stops to the party!
-              </Text>
-              {button("PLAY   ▶", () => pick(save.unlocked), gold, 26 * t)}
+              <Text style={letter(17 * t)}>The Missing Golden Spoon</Text>
+              {button("PLAY   ▶", () => chapter(save.unlocked), gold, 26 * t)}
               <View style={styles.row}>
                 {button("Levels", () => setScreen("levels"), mint)}
                 {button("Rewards", () => setScreen("rewards"), pink)}
@@ -367,7 +439,7 @@ export default function App() {
           </View>
           {screen === "levels" && (
             <Text style={letter(16 * t)}>
-              Fill the danfo and bring the party to Independence Square! •{" "}
+              Follow the clues and find Mama Bisi’s golden spoon! •{" "}
               {save.cleared.length}/10 stops
             </Text>
           )}
@@ -384,9 +456,10 @@ export default function App() {
                     <Pressable
                       key={i}
                       disabled={locked}
-                      onPress={() => pick(l.id)}
-                      style={[
+                      onPress={() => chapter(l.id)}
+                      style={({ pressed }) => [
                         styles.card,
+                        { transform: [{ scale: pressed ? 0.96 : 1 }] },
                         {
                           width: "18%",
                           paddingHorizontal: 5,
@@ -471,6 +544,27 @@ export default function App() {
           }}
         />
       )}
+      {screen === "story" && (
+        <StoryCard
+          key={page}
+          id={page}
+          portraits={portraits}
+          back={home}
+          previous={() => {
+            playSfx(tapPlayer);
+            setPage(page - 1);
+          }}
+          go={(choice) => {
+            playSfx(tapPlayer);
+            if (page < levelId) {
+              setPage(page + 1);
+              return;
+            }
+            setGuess(choice);
+            pick(levelId);
+          }}
+        />
+      )}
       {screen === "pick" && (
         <View style={[styles.center, { flex: 1 }]}>
           <Text style={letter(26 * t)}>
@@ -480,8 +574,9 @@ export default function App() {
             {stops[levelId - 1][0]}
           </Text>
           <Text style={letter(18 * t)}>
-            {locations[active.id - 1]} • {active.balls} balls • {save.coins}{" "}
-            coins
+            {locations[active.id - 1]} • {active.balls} balls •{" "}
+            {obstructionLayers(active.id, active.targets.length)} barrier layers
+            • {save.coins} coins
           </Text>
           <View style={styles.row}>
             {[
@@ -489,7 +584,7 @@ export default function App() {
               {
                 name: save.custom?.name ?? "Create",
                 kind: "Custom",
-                card: "#dbbaff",
+                card: "#cfbda2",
               },
             ].map((c, i) => (
               <Pressable
@@ -497,26 +592,29 @@ export default function App() {
                 onPress={() =>
                   i === 3 && !save.custom ? setScreen("build") : select(i)
                 }
-                style={[
+                style={({ pressed }) => [
                   styles.card,
                   {
                     width: unit * 0.412,
                     height: unit * 0.47,
                     backgroundColor: c.card,
-                    borderColor: i === hero ? "#7432ce" : ink,
+                    borderColor: i === hero ? "#176752" : ink,
                     borderWidth: i === hero ? 6 : 2,
-                    transform: [{ scale: i === hero ? 1 : 0.92 }],
+                    transform: [
+                      { scale: pressed ? 0.88 : i === hero ? 1 : 0.92 },
+                    ],
                   },
                 ]}
               >
                 {i < 3 ? (
-                  <Image
-                    source={portraits[i]}
-                    style={{
-                      width: unit * 0.277,
-                      height: unit * 0.277,
-                      borderRadius: 20,
+                  <Avatar
+                    look={{
+                      skin: crew[i].skin,
+                      shirt: crew[i].shirt,
+                      style: i,
+                      build: i,
                     }}
+                    size={unit * 0.277}
                   />
                 ) : save.custom ? (
                   <Avatar look={save.custom.look} size={unit * 0.277} />
@@ -547,21 +645,9 @@ export default function App() {
         </View>
       )}
       {screen === "game" && (
-        <View style={{ flex: 1, backgroundColor: ink, paddingHorizontal: 8 }}>
-          <View style={[styles.row, { height: 53, paddingHorizontal: 6 }]}>
-            <Text style={letter(20, gold)}>{stage(levelId)}</Text>
-            <Text style={letter(18, "white")}>{active.title}</Text>
-            <Text
-              numberOfLines={2}
-              style={[letter(13, "#bcecff"), { flex: 1 }]}
-            >
-              {locations[levelId - 1]}
-              {"\n"}Cardboard 1 HP • Plastic 2 • Concrete 3
-            </Text>
-            {button("↻", () => start(levelId), mint, 18)}
-            {button("Pause", () => setPaused(true), gold)}
-          </View>
+        <View style={{ flex: 1, backgroundColor: "#101c20" }}>
           <GameScene
+            onPause={() => setPaused(true)}
             key={gameInstance}
             level={active}
             hero={hero}
@@ -577,9 +663,13 @@ export default function App() {
             onReplay={() => start(levelId)}
             onImpact={(material) => {
               playSfx(impacts[material]);
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                () => {},
-              );
+              Haptics.impactAsync(
+                material === "concrete"
+                  ? Haptics.ImpactFeedbackStyle.Heavy
+                  : material === "plastic"
+                    ? Haptics.ImpactFeedbackStyle.Medium
+                    : Haptics.ImpactFeedbackStyle.Light,
+              ).catch(() => {});
             }}
           />
           {paused && (
@@ -594,7 +684,8 @@ export default function App() {
                 <Text style={letter(16)}>{active.subtitle}</Text>
                 <Route cleared={save.cleared} />
                 <Text style={letter(15)}>
-                  Cardboard 1 HP • Plastic 2 HP • Concrete 3 HP
+                  Break the gates, then smash the lower frames to topple the
+                  stack
                 </Text>
                 <View style={styles.row}>
                   {button(
@@ -632,13 +723,21 @@ export default function App() {
           >
             <Route cleared={save.cleared} />
             <Text style={letter(17)}>
-              {won ? stops[levelId - 1][1] : active.title}
-            </Text>
-            <Text style={letter(45 * t, "#7f36c6")}>
               {won
                 ? levelId === 10
-                  ? "Party time!"
-                  : "Nice one!"
+                  ? episodes[9].clue
+                  : "Clue " + levelId + " • " + episodes[levelId - 1].clue
+                : active.title}
+            </Text>
+            <Text style={letter(33 * t, "#7f36c6")}>
+              {won
+                ? levelId === 10
+                  ? guess === 1
+                    ? "You sabi!"
+                    : guess === undefined
+                      ? "Spoon found!"
+                      : "Na back seat!"
+                  : stops[levelId - 1][1]
                 : "Out of shots!"}
             </Text>
             {won && resultReward ? (
@@ -675,7 +774,7 @@ export default function App() {
               {won &&
                 button(
                   levelId < 10 ? "Next level" : "Home",
-                  levelId < 10 ? () => pick(levelId + 1) : home,
+                  levelId < 10 ? () => chapter(levelId + 1) : home,
                   gold,
                 )}
             </View>
@@ -752,7 +851,7 @@ function Mascot({ size: d }: { size: number }) {
                   height: d * 0.082,
                   borderRadius: d,
                   backgroundColor: ink,
-                  transform: [{ rotate: -a * 21 + "deg" }],
+                  transform: [{ rotate: a * 9 + "deg" }],
                 }}
               />
             </View>
@@ -761,14 +860,14 @@ function Mascot({ size: d }: { size: number }) {
         <View
           style={{
             position: "absolute",
-            bottom: "12%",
-            left: "38%",
-            width: "24%",
-            height: "13%",
+            bottom: "9%",
+            left: "33%",
+            width: "34%",
+            height: "16%",
             backgroundColor: ink,
             borderBottomLeftRadius: 50,
             borderBottomRightRadius: 50,
-            transform: [{ rotate: "-9deg" }],
+            transform: [{ rotate: "0deg" }],
           }}
         />
       </View>
@@ -784,7 +883,7 @@ function Mascot({ size: d }: { size: number }) {
   );
 }
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#52d9fa", overflow: "hidden" },
+  root: { flex: 1, backgroundColor: "#9ec6ca", overflow: "hidden" },
   row: {
     flexDirection: "row",
     alignItems: "center",

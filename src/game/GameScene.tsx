@@ -1,7 +1,12 @@
+import { pull, Grip } from "./aiming";
+import * as Haptics from "expo-haptics";
+import { locations } from "./locations";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { skins } from "./barriers";
 import { Pop, Receipt } from "./Party";
 import type { Custom } from "./Builder";
 import { items, crew } from "./crew";
-import { button } from "../ui";
+import { button, Mark, Tap } from "../ui";
 import { useAudioPlayer } from "expo-audio";
 import { ink, pink, mint, lilac, blue, gold, letter } from "../ui";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,7 +14,7 @@ import {
   AppState,
   Platform,
   PanResponder,
-  Pressable,
+  useWindowDimensions,
   StyleSheet,
   Text,
   View,
@@ -19,6 +24,7 @@ import type { Level, TargetBlock } from "../data/levels";
 import { game, dt, Aim } from "./physics";
 import { renderer } from "./renderer";
 type Props = {
+  onPause: () => void;
   hero: number;
   custom?: Custom;
   coins: number;
@@ -26,7 +32,7 @@ type Props = {
   sound: boolean;
   level: Level;
   paused: boolean;
-  onClear: (left: number) => void;
+  onClear: (left: number, gateScore: number) => void;
   onFail: () => void;
   onReplay: () => void;
   onImpact: (m: TargetBlock["material"]) => void;
@@ -35,6 +41,10 @@ const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
 const initial = { angle: 27, power: 74 };
 export default function GameScene(props: Props) {
+  const insets = useSafeAreaInsets();
+  const viewport = useWindowDimensions();
+  const compact = viewport.width - insets.left - insets.right < 630;
+  const short = viewport.height - insets.top - insets.bottom < 380;
   const latest = useRef(props);
   latest.current = props;
   const [g] = useState(() => game(props.level, props.hero, props.custom?.look));
@@ -95,18 +105,22 @@ export default function GameScene(props: Props) {
   }
   const [aim, display] = useState(initial),
     [busy, setBusy] = useState(false),
-    [message, say] = useState(
-      "Drag to look • Pinch or scroll to zoom • Tap Aim to shoot",
-    );
+    [message, say] = useState("Pull left and down to shoot");
   const [quality, setQuality] = useState(1),
-    [mode, setMode] = useState("Look"),
+    [mode, setMode] = useState("Aim"),
     [scale, zoomLabel] = useState(100),
     [error, setError] = useState(false);
   const [manual, setManual] = useState(false);
   const [s] = useState(() => ({
     aim: initial,
     zoom: 1,
-    mode: "Look",
+    mode: "Aim",
+    grip: null as Grip | null,
+    width: 0,
+    height: 0,
+    grab: 0,
+    from: initial,
+    full: false,
     pitch: 0.19,
     focusX: 0,
     focusY: 0,
@@ -121,7 +135,7 @@ export default function GameScene(props: Props) {
     generation: 0,
     active: true,
     q: 1,
-    angle: -0.25,
+    angle: -0.105,
     pinch: 0,
     scale: 1,
     drag: false,
@@ -129,6 +143,7 @@ export default function GameScene(props: Props) {
     finished: false,
     dispose: () => {},
     combo: 0,
+    gateHit: false,
   }));
   const surface = useRef<View>(null);
   s.locked = outOfBalls || shop !== null || props.paused;
@@ -137,7 +152,7 @@ export default function GameScene(props: Props) {
     zoomLabel(Math.round(s.zoom * 100));
   }
   function resetView() {
-    s.angle = -0.25;
+    s.angle = -0.105;
     s.pitch = 0.19;
     s.focusX = 0;
     s.focusY = 0;
@@ -148,10 +163,8 @@ export default function GameScene(props: Props) {
     s.mode = m;
     setMode(m);
     if (m === "Aim") {
-      resetView();
       say(
-        "Pull left and down to aim • " +
-          (s.manual ? "Tap FIRE" : "Release to fire"),
+        "Pull left and down • " + (s.manual ? "Tap FIRE" : "Release to fire"),
       );
     } else
       say(
@@ -178,11 +191,13 @@ export default function GameScene(props: Props) {
   }, []);
   function adjust(a: Aim) {
     if (g.flying || s.finished || latest.current.paused) return;
-    s.aim = {
+    const next = {
       angle: clamp(Math.round(a.angle), 0, 80),
       power: clamp(Math.round(a.power), 15, 100),
     };
-    display(s.aim);
+    if (next.power === s.aim.power && next.angle === s.aim.angle) return;
+    s.aim = next;
+    display(next);
   }
   function fire() {
     if (g.flying || latest.current.paused || s.finished || !g.shots) return;
@@ -190,6 +205,7 @@ export default function GameScene(props: Props) {
     effect(launch);
     g.shoot(s.aim);
     s.combo = 0;
+    s.gateHit = false;
     setBusy(true);
     say("In flight");
   }
@@ -197,7 +213,18 @@ export default function GameScene(props: Props) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
+      onPanResponderGrant: (e) => {
+        const { locationX: x, locationY: y } = e.nativeEvent;
+        s.from = s.aim;
+        s.full = false;
+        s.grab =
+          !g.flying &&
+          s.grip &&
+          Math.hypot(x - s.grip.x * s.width, y - s.grip.y * s.height) <
+            Math.max(27, s.grip.pixels * s.height * 0.32)
+            ? s.grip.pixels * s.height
+            : 0;
+
         s.drag = false;
         s.pinch = 0;
         s.multi = false;
@@ -226,26 +253,36 @@ export default function GameScene(props: Props) {
           return;
         }
         if (s.multi || s.locked) return;
-        if (s.mode === "Look") {
+        if (!s.grab && s.mode === "Look") {
           s.angle = clamp(s.startYaw - dx * 0.006, -1.34, 1.34);
           s.pitch = clamp(s.startPitch + dy * 0.005, 0.055, 1.13);
           return;
         }
-        if (s.mode === "Pan") {
+        if (!s.grab && s.mode === "Pan") {
           s.focusX = clamp(s.startX - (dx * 0.021) / s.zoom, -6, 5);
           s.focusY = clamp(s.startY + (dy * 0.021) / s.zoom, -1.6, 3.6);
           return;
         }
         if (g.flying) return;
-        s.drag = dx < -9;
-        if (!s.drag) return;
-        adjust({
-          angle: (Math.atan2(dy, -dx) * 180) / Math.PI,
-          power: Math.hypot(dx, dy) * 0.8,
-        });
+        const next = pull(dx, dy, s.from, s.grab);
+        s.drag = !!next;
+        if (!next) return;
+        adjust(next);
+        if (!s.full && s.aim.power === 100) {
+          s.full = true;
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+            () => {},
+          );
+        }
       },
       onPanResponderRelease: () => {
-        if (s.drag && !s.manual && !s.multi && !s.locked && s.mode === "Aim")
+        if (
+          s.drag &&
+          !s.manual &&
+          !s.multi &&
+          !s.locked &&
+          (s.mode === "Aim" || s.grab)
+        )
           fire();
         s.drag = false;
       },
@@ -312,10 +349,22 @@ export default function GameScene(props: Props) {
           while (elapsed >= dt) {
             elapsed -= dt;
             if (!g.flying || s.finished) continue;
-            const before = g.blocks.map((b) => b.hp);
+            const before = g.blocks.map((b) => b.hp + b.frame);
             const hits = g.step();
+            const event = g.gateEvent;
+            if (event) {
+              const gate = g.gates[event.index];
+              s.gateHit = true;
+              r.smash(event, s.q);
+              slow = 0.22;
+              lastHit = now;
+              latest.current.onImpact(skins[gate.skin].material);
+              say(
+                gate.hp ? "Steel cracked • 1 hit left" : "Gate smashed! +150",
+              );
+            }
             const damaged = g.blocks.filter(
-              (b, i) => !b.broken && before[i] > b.hp,
+              (b, i) => !b.broken && before[i] > b.hp + b.frame,
             );
             if (damaged.length) {
               for (const b of damaged) r.resist(b);
@@ -327,7 +376,7 @@ export default function GameScene(props: Props) {
               say(
                 b.target.label +
                   " • " +
-                  b.target.material +
+                  (b.frame ? b.frame + " brace left" : "Exposed") +
                   " • " +
                   b.hp +
                   " HP left",
@@ -350,7 +399,11 @@ export default function GameScene(props: Props) {
             }
             const cleared = g.blocks.every((b) => b.broken);
             const empty = !g.flying && !g.shots;
-            if (!cleared && empty && items.some(it => latest.current.coins >= it.cost)) {
+            if (
+              !cleared &&
+              empty &&
+              items.some((it) => latest.current.coins >= it.cost)
+            ) {
               // Keep the settled board alive while the player decides.
               transaction.current = false;
               setOutOfBalls(true);
@@ -367,7 +420,11 @@ export default function GameScene(props: Props) {
                     g.blocks.filter((b) => !b.broken).length +
                     " boxes left",
                 );
-              else if (!s.combo && !g.blocks.some((b) => b.damaged))
+              else if (
+                !s.combo &&
+                !s.gateHit &&
+                !g.blocks.some((b) => b.damaged)
+              )
                 say("Missed! Adjust the angle or power");
             }
           }
@@ -375,7 +432,11 @@ export default function GameScene(props: Props) {
           if (s.finished) {
             end += delta;
             if (end > (won && props.level.id === 10 ? 3 : 1.3)) {
-              if (won) latest.current.onClear(Math.max(0, g.shots - g.extra));
+              if (won)
+                latest.current.onClear(
+                  Math.max(0, g.shots - g.extra),
+                  g.gateScore,
+                );
               else latest.current.onFail();
               return;
             }
@@ -390,7 +451,9 @@ export default function GameScene(props: Props) {
             s.pitch,
             s.focusX,
             s.focusY,
+            s.height,
           );
+          s.grip = r.grip;
           gl.endFrameEXP();
           s.frame = requestAnimationFrame(tick);
         } catch (e) {
@@ -404,150 +467,251 @@ export default function GameScene(props: Props) {
       setError(true);
     }
   }
+  const brass = "#ffbe54",
+    snow = "#faf6ed",
+    slate = "#213336";
+  const type = (size: number, color = snow) => ({
+    fontSize: size,
+    color,
+    fontWeight: "700" as const,
+  });
   function key(
     label: string,
     press: () => void,
     primary = false,
     disabled = false,
+    description = label,
   ) {
+    const step = label === "+" || label === "−";
     return (
-      <Pressable
+      <Tap
+        accessibilityLabel={description}
         disabled={disabled}
         onPress={press}
         style={({ pressed }) => [
           styles.key,
           {
-            backgroundColor: primary
-              ? gold
-              : label === "AUTO" || label === "HOLD"
-                ? pink
-                : ["LOW", "MED", "HIGH"].includes(label)
-                  ? mint
-                  : label === "+" || label === "−"
-                    ? blue
-                    : lilac,
+            backgroundColor: primary ? brass : pressed ? "#415457" : slate,
+            opacity: disabled ? 0.46 : 1,
+            minWidth: primary ? (compact ? 72 : 106) : 48,
+            paddingHorizontal: compact ? 4 : 9,
+            borderBottomColor: primary ? "#bd7d24" : "#0a1214",
           },
-          { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 },
         ]}
       >
-        <Text style={[letter(primary ? 19 : 16)]}>{label}</Text>
-      </Pressable>
+        {step ? (
+          <Mark name={label === "+" ? "plus" : "minus"} color={snow} />
+        ) : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            {primary && !compact && <Mark name="play" color="#152022" />}
+            <Text style={type(primary ? 20 : 13, primary ? "#152022" : snow)}>
+              {label}
+            </Text>
+          </View>
+        )}
+      </Tap>
     );
   }
+  const points = g.gateScore + g.blocks.filter((b) => b.broken).length * 100;
+  const remaining = g.gates.filter((gate) => gate.hp > 0).length;
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: "#101c20" }}>
       <View
-        style={{ flex: 1, overflow: "hidden", borderRadius: 26 }}
-        ref={surface}
-        {...pan.panHandlers}
+        style={[
+          styles.row,
+          { paddingVertical: 3, gap: 3, paddingHorizontal: 5 },
+        ]}
       >
-        <GLView
-          style={StyleSheet.absoluteFill}
-          onContextCreate={start}
-          msaaSamples={2}
-        />
-        <Text pointerEvents="none" style={styles.notice}>
-          {error
-            ? "3D unavailable • Restart on a device with OpenGL ES 3"
-            : message}
-        </Text>
-      </View>
-      <View
-        style={{
-          position: "absolute",
-          left: 10,
-          top: 8,
-          paddingHorizontal: 10,
-          paddingVertical: 5,
-          borderRadius: 16,
-          backgroundColor: ink,
-        }}
-        pointerEvents="none"
-      >
-        <Text style={letter(15, gold)}>
-          {props.custom?.name ?? crew[props.hero].name} • {props.coins} coins
-        </Text>
-      </View>
-      <View style={{ position: "absolute", right: 8, top: 8, gap: 4 }}>
-        {items.map((it, i) => (
-          <View key={it.name}>
-            {button(
-              i && i === g.booster ? "Ready!" : it.name,
-              () => {
-                transaction.current = false;
-                show(i);
-              },
-              [mint, blue, gold][i],
-              14,
-              busy,
-            )}
-          </View>
-        ))}
-      </View>
-      <View
-        style={{
-          position: "absolute",
-          bottom: 61,
-          left: 8,
-          flexDirection: "row",
-          gap: 4,
-        }}
-      >
+        <View style={{ flex: 1, paddingLeft: 5 }}>
+          <Text numberOfLines={1} style={type(compact ? 13 : 16)}>
+            {String(props.level.id).padStart(2, "0")} {props.level.title}
+          </Text>
+          <Text numberOfLines={1} style={type(11, brass)}>
+            {locations[props.level.id - 1]}
+          </Text>
+        </View>
         {["Look", "Pan", "Aim"].map((m) => (
-          <Pressable
+          <Tap
             key={m}
-            accessibilityRole="button"
             accessibilityState={{ selected: mode === m }}
             onPress={() => selectMode(m)}
-            style={[styles.lens, { backgroundColor: mode === m ? gold : ink }]}
+            style={[
+              styles.lens,
+              { backgroundColor: mode === m ? "#246454" : slate },
+            ]}
           >
-            <Text style={letter(15, mode === m ? ink : "white")}>{m}</Text>
-          </Pressable>
+            <Text style={type(13)}>{m}</Text>
+          </Tap>
         ))}
-      </View>
-      <View
-        style={{
-          position: "absolute",
-          bottom: 61,
-          right: 8,
-          flexDirection: "row",
-          gap: 3,
-        }}
-      >
-        <Pressable
+        <Tap
           accessibilityLabel="Zoom out"
           style={styles.lens}
           onPress={() => zoom(s.zoom / 1.2)}
         >
-          <Text style={letter(19, "white")}>−</Text>
-        </Pressable>
-        <Pressable
+          <Mark name="minus" color={snow} />
+        </Tap>
+        <Tap
           accessibilityLabel="Reset camera"
           style={styles.lens}
           onPress={resetView}
         >
-          <Text style={letter(14, mint)}>Fit {scale}%</Text>
-        </Pressable>
-        <Pressable
+          <Text style={type(12, brass)}>Fit {scale}%</Text>
+        </Tap>
+        <Tap
           accessibilityLabel="Zoom in"
           style={styles.lens}
           onPress={() => zoom(s.zoom * 1.2)}
         >
-          <Text style={letter(19, "white")}>+</Text>
-        </Pressable>
+          <Mark name="plus" color={snow} />
+        </Tap>
+        <Tap
+          accessibilityLabel="Restart level"
+          style={styles.lens}
+          onPress={props.onReplay}
+        >
+          <Mark name="retry" color={snow} />
+        </Tap>
+        <Tap
+          accessibilityLabel="Pause"
+          style={styles.lens}
+          onPress={props.onPause}
+        >
+          <Mark name="pause" color={snow} />
+        </Tap>
+      </View>
+      <View style={{ flex: 1 }}>
+        <View
+          style={StyleSheet.absoluteFill}
+          ref={surface}
+          onLayout={({ nativeEvent: { layout } }) => {
+            s.width = layout.width;
+            s.height = layout.height;
+          }}
+          {...pan.panHandlers}
+        >
+          <GLView
+            style={StyleSheet.absoluteFill}
+            onContextCreate={start}
+            msaaSamples={2}
+          />
+        </View>
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            flexDirection: "row",
+            justifyContent: "space-between",
+            paddingHorizontal: 6,
+            paddingTop: 4,
+            gap: 5,
+            alignItems: "flex-start",
+          }}
+        >
+          <View
+            pointerEvents="none"
+            style={[styles.notice, { maxWidth: "29%" }]}
+          >
+            <Text numberOfLines={1} style={type(12, brass)}>
+              {props.custom?.name ?? crew[props.hero].name} · {props.coins}{" "}
+              coins
+            </Text>
+            <Text style={type(12)}>
+              {compact ? g.shots + " balls · " : ""}
+              {points} pts ·{" "}
+              {remaining
+                ? remaining + " gate" + (remaining === 1 ? "" : "s")
+                : "Open"}
+            </Text>
+          </View>
+          <View pointerEvents="none" style={[styles.notice, { flexShrink: 1 }]}>
+            <Pop key={message}>
+              <Text style={[type(short ? 12 : 14), { textAlign: "center" }]}>
+                {error ? "3D unavailable • OpenGL ES 3 required" : message}
+              </Text>
+            </Pop>
+          </View>
+          <View style={{ flexDirection: "row", gap: 3 }}>
+            {items.map((it, i) => (
+              <Tap
+                key={it.name}
+                disabled={busy}
+                accessibilityLabel={it.name}
+                onPress={() => {
+                  transaction.current = false;
+                  show(i);
+                }}
+                style={[
+                  styles.lens,
+                  { backgroundColor: "#102225ee", opacity: busy ? 0.65 : 1 },
+                ]}
+              >
+                <Text style={type(compact ? 10 : 12)}>
+                  {i && i === g.booster ? "Ready!" : it.name}
+                </Text>
+                <Text style={type(10, brass)}>{it.cost} coins</Text>
+              </Tap>
+            ))}
+          </View>
+        </View>
       </View>
       <View style={styles.row}>
-        <Pop key={g.shots}>
-          <Text style={letter(16, gold)}>
-            {g.shots}/{props.level.balls + g.extra} balls
+        {!compact && (
+          <Pop key={g.shots}>
+            <Text style={type(14, brass)}>
+              {g.shots}/{props.level.balls + g.extra} balls
+            </Text>
+          </Pop>
+        )}
+        {key(
+          "−",
+          () => adjust({ ...aim, angle: aim.angle - 1 }),
+          false,
+          busy,
+          "Decrease angle",
+        )}
+        <View style={{ alignItems: "center" }}>
+          <Text style={type(10, "#95b6b2")}>ANGLE</Text>
+          <Text style={type(16)}>{aim.angle}°</Text>
+        </View>
+        {key(
+          "+",
+          () => adjust({ ...aim, angle: aim.angle + 1 }),
+          false,
+          busy,
+          "Increase angle",
+        )}
+        {key(
+          "−",
+          () => adjust({ ...aim, power: aim.power - 1 }),
+          false,
+          busy,
+          "Decrease power",
+        )}
+        <View style={{ alignItems: "center" }}>
+          <Text style={type(10, "#95b6b2")}>POWER</Text>
+          <Text style={type(16, aim.power === 100 ? brass : snow)}>
+            {aim.power}%
           </Text>
-        </Pop>
-        {key("−", () => adjust({ ...aim, angle: aim.angle - 1 }), false, busy)}
-        <Text style={styles.txt}>{aim.angle}°</Text>
-        {key("+", () => adjust({ ...aim, angle: aim.angle + 1 }), false, busy)}
-        {key("−", () => adjust({ ...aim, power: aim.power - 1 }), false, busy)}
-        <Text style={styles.txt}>{aim.power}%</Text>
-        {key("+", () => adjust({ ...aim, power: aim.power + 1 }), false, busy)}
+          <View style={{ width: 40, height: 3, backgroundColor: slate }}>
+            <View
+              style={{
+                height: 3,
+                width: aim.power * 0.4,
+                backgroundColor: brass,
+              }}
+            />
+          </View>
+        </View>
+        {key(
+          "+",
+          () => adjust({ ...aim, power: aim.power + 1 }),
+          false,
+          busy,
+          "Increase power",
+        )}
         {key(
           manual ? "HOLD" : "AUTO",
           () => {
@@ -583,7 +747,14 @@ export default function GameScene(props: Props) {
             <Text style={letter(16, "#6e32a6")}>
               Choose one more shot and keep your progress.
             </Text>
-            <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 6,
+                flexWrap: "wrap",
+                justifyContent: "center",
+              }}
+            >
               {items.map((item, i) => (
                 <View key={item.name}>
                   {button(
@@ -604,7 +775,10 @@ export default function GameScene(props: Props) {
         <View style={styles.overlay}>
           <Pop style={styles.offer}>
             <Text style={letter(29)}>{items[shop].name}</Text>
-            <Text style={letter(17)}>{outOfBalls && shop !== 0 ? "Includes 1 ball • " : ""}{items[shop].desc}</Text>
+            <Text style={letter(17)}>
+              {outOfBalls && shop !== 0 ? "Includes 1 ball • " : ""}
+              {items[shop].desc}
+            </Text>
             <Text style={letter(16, "#6e32a6")}>
               Wallet • {props.coins} coins
             </Text>
@@ -650,45 +824,32 @@ const styles = StyleSheet.create({
     maxWidth: "98%",
   },
   lens: {
-    paddingHorizontal: 9,
-    minWidth: 36,
-    height: 34,
+    paddingHorizontal: 6,
+    minWidth: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: ink,
-    borderRadius: 30,
-    borderWidth: 1.5,
-    borderColor: "#ffffffb0",
+    backgroundColor: "#213336",
+    borderRadius: 11,
   },
   row: {
-    backgroundColor: ink,
+    backgroundColor: "#101c20",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-evenly",
-    paddingVertical: 7,
+    paddingVertical: 4,
   },
   key: {
-    paddingHorizontal: 10,
-    minWidth: 36,
-    height: 41,
-    borderBottomWidth: 4,
-    borderColor: "#08022a",
+    height: 48,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#28455c",
-    borderRadius: 28,
+    borderBottomWidth: 3,
   },
-  txt: letter(18, "#fff6dd"),
-  gold: { backgroundColor: "#ffbd33" },
   notice: {
-    position: "absolute",
-    alignSelf: "center",
-    top: 8,
-    ...letter(14, "white"),
-    maxWidth: "50%",
-    backgroundColor: "#28194fe6",
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    backgroundColor: "#101e21de",
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
 });

@@ -21,26 +21,35 @@ export function person(
   recoil: number,
   portrait = false,
   custom?: Look,
+  pocket?: { x: number; y: number },
+  mood: "ready" | "cheer" | "miss" = "ready",
 ) {
-  const strong = (custom?.build ?? id) === 0,
-    style = custom?.style ?? id,
-    buns = style === 1,
-    cap = style === 2;
-  const { skin, shirt } = custom ?? crew[id],
-    hair = 0x201629,
-    white = 0xfff6df,
-    accent = strong ? 0xffbc16 : buns ? 0x39ffdf : 0xffdd44;
-  const breathe = Math.sin(time * 3) * 0.016;
-  const torso = strong ? 0.86 : buns ? 0.55 : 0.64;
-  const headY =
-    (strong ? 1.72 : (custom?.build ?? id) === 1 ? 1.65 : 1.86) +
-    breathe -
-    0.045 * recoil;
-  const jump = portrait ? recoil * 0.21 : 0;
-  const base = new T.Matrix4().makeTranslation(x, jump, 0);
-  const face = new T.Matrix4().makeRotationY(portrait ? 0.12 : 0.39);
-  face.setPosition(x - 0.085 * recoil, headY + jump, 0);
-  function o(
+  const style = custom?.style ?? id,
+    build = custom?.build ?? id;
+  const { shirt, skin } = custom ?? crew[id];
+  const black = 0x161516,
+    denim = 0x273441,
+    sole = 0xd8d0ba;
+  const cheer = mood === "cheer",
+    miss = mood === "miss";
+  const hop = cheer ? 0.17 * Math.abs(Math.sin(time * 7)) : 0;
+  const width = [0.56, 0.434, 0.48][build],
+    height = [2.06, 1.94, 2.18][build];
+  const phase = Math.sin(time * 2.65),
+    reach = pocket ? Math.max(0, pocket.x - 0.54) : 0;
+  const lean = miss ? 0.17 : reach * 0.36 + recoil * 0.16;
+  const hip = height * 0.49 - (miss ? 0.065 : 0);
+  const shoulder =
+    height * 0.807 + phase * 0.009 - (miss ? 0.14 : 0) - lean * 0.16;
+  const base = new T.Matrix4().makeTranslation(x, hop, 0);
+  const face = new T.Matrix4().makeRotationY(portrait ? 0.15 : 1.05);
+  face.multiply(
+    new T.Matrix4().makeRotationX(
+      miss ? 0.52 : cheer ? -0.21 : pocket ? -0.09 : phase * 0.034,
+    ),
+  );
+  face.setPosition(x + lean + 0.025, shoulder + 0.27 + hop, 0);
+  function shape(
     c: T.ColorRepresentation,
     x: number,
     y: number,
@@ -49,23 +58,12 @@ export function person(
     h: number,
     d: number,
     r = 0,
+    type = 1,
     m = base,
   ) {
-    draw(c, x, y, z, w, h, d, r, 1, m);
+    draw(c, x, y, z, w, h, d, r, type, m);
   }
-  function f(
-    c: T.ColorRepresentation,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    r = 0,
-  ) {
-    o(c, x, y, z, w, h, d, r, face);
-  }
-  function limb(
+  function bone(
     c: T.ColorRepresentation,
     x: number,
     y: number,
@@ -74,107 +72,131 @@ export function person(
     z: number,
     w: number,
   ) {
-    o(
+    shape(
       c,
-      (x + u) / 2,
-      (y + v) / 2,
+      (x + u) * 0.5,
+      (y + v) * 0.5,
       z,
       w,
-      Math.hypot(u - x, v - y) + w * 0.68,
-      w,
+      Math.hypot(u - x, v - y) + w * 0.61,
+      w * 1.04,
       Math.atan2(x - u, v - y),
+      7,
     );
   }
-  const shoulder = headY - 0.55;
-  for (const a of [-1, 1]) {
-    const foot = a * (strong ? 0.32 : 0.25);
-    limb(hair, a * 0.12, 0.75, foot, 0.18, 0, strong ? 0.27 : 0.21);
-    o(white, foot, 0.19, 0, 0.2, 0.14, 0.23);
-    o(shirt, foot + 0.04, 0.105, 0, 0.42, 0.21, 0.39);
-    o(white, foot + 0.05, 0.043, 0, 0.44, 0.087, 0.4);
+  for (const side of [-1, 1]) {
+    const foot = side * (portrait ? 0.17 : 0.264),
+      knee = foot * 0.68 + 0.085 + lean * 0.14,
+      z = side * 0.075;
+    bone(denim, side * 0.098, hip, knee, 0.55, z, 0.217);
+    bone(denim, knee, 0.55, foot, 0.146, z, 0.158);
+    shape(denim, knee, 0.54, z, 0.168, 0.196, 0.175);
+    shape(black, foot + 0.05, 0.091, z, 0.31, 0.166, 0.153, -0.13);
+    shape(sole, foot + 0.05, 0.026, z, 0.33, 0.055, 0.162);
+    shape(sole, foot + 0.08, 0.126, z + 0.069, 0.109, 0.025, 0.02, -0.28);
   }
-  o(hair, 0, 0.67, 0, torso * 0.91, 0.34, 0.49);
-  o(shirt, 0, (shoulder + 0.67) / 2, 0, torso, 0.73, 0.53);
-  o(shirt, 0, shoulder - 0.025, 0, torso * 1.14, 0.37, 0.5);
-  o(white, 0, shoulder - 0.16, 0.255, 0.22, 0.22, 0.04);
-  o(accent, 0, shoulder - 0.16, 0.275, 0.143, 0.143, 0.04);
-  o(skin, 0, headY - 0.4, 0, 0.3, 0.33, 0.31);
-  o(accent, 0, headY - 0.48, 0, 0.48, 0.097, 0.43);
-  for (const a of [-1, 1]) {
-    const sx = a * torso * 0.45,
-      sy = shoulder - 0.035;
-    const tx = portrait ? sx * 1.16 : a === 1 ? 0.78 + recoil * 0.16 : 0.19,
-      ty = portrait ? 0.64 : a === 1 ? 1.08 + recoil * 0.16 : 0.76;
-    const ex = portrait ? sx * 1.37 : a === 1 ? 0.54 : -0.35,
-      ey = portrait ? 0.9 : a === 1 ? 0.91 + recoil * 0.15 : 0.78;
-    const z = a === 1 ? 0.14 : 0.24;
-    o(
-      strong ? skin : shirt,
-      sx,
-      sy,
+  shape(denim, 0, hip - 0.04, 0, width * 0.78, 0.246, 0.304);
+  shape(
+    shirt,
+    lean * 0.5,
+    (shoulder + hip) * 0.5,
+    0,
+    width,
+    shoulder - hip + 0.158,
+    0.342,
+    -lean * 1.24,
+    6,
+  );
+  shape(black, 0, hip - 0.064, 0, width * 0.76, 0.06, 0.32, 0, 2);
+  shape(skin, lean, shoulder + 0.106, 0, 0.158, 0.27, 0.174, 0, 2);
+  shape(sole, lean, shoulder + 0.058, 0, 0.224, 0.035, 0.223, 0, 2);
+  for (const side of [-1, 1]) {
+    const sx = lean + side * width * 0.36,
+      sy = shoulder - 0.015,
+      z = -side * 0.126;
+    const active = side === 1 && !portrait && !miss && !cheer;
+    const tx = cheer
+      ? side * 0.52
+      : active
+        ? (pocket?.x ?? 0.57 + 0.35 * recoil)
+        : side * width * 0.6;
+    const ty = cheer
+      ? sy + 0.54 + 0.07 * Math.sin(time * 9)
+      : active
+        ? (pocket?.y ?? 1.12 + recoil * 0.29)
+        : hip - 0.05;
+    const dx = tx - sx,
+      dy = ty - sy,
+      len = Math.hypot(dx, dy);
+    const bend = Math.sqrt(Math.max(0.003, 0.405 ** 2 - (len * 0.5) ** 2));
+    const ex = (tx + sx) / 2 + (side * dy * bend) / len,
+      ey = (ty + sy) / 2 - (side * dx * bend) / len;
+    bone(skin, sx, sy, ex, ey, z, 0.142);
+    bone(shirt, sx, sy, sx + (ex - sx) * 0.54, sy + (ey - sy) * 0.54, z, 0.199);
+    bone(skin, ex, ey, tx, ty, z, 0.119);
+    shape(skin, tx, ty, z, 0.11, 0.156, 0.116, -0.3);
+    shape(
+      black,
+      tx + (ex - tx) * 0.17,
+      ty + (ey - ty) * 0.17,
       z,
-      strong ? 0.33 : 0.25,
-      strong ? 0.37 : 0.26,
-      0.28,
-    );
-    limb(skin, sx, sy, ex, ey, z, strong ? 0.263 : 0.16);
-    limb(skin, ex, ey, tx, ty, z + 0.025, strong ? 0.213 : 0.146);
-    o(
-      accent,
-      tx + (ex - tx) * 0.29,
-      ty + (ey - ty) * 0.29,
-      z + 0.036,
-      0.155,
-      0.178,
-      0.19,
-    );
-    o(skin, tx, ty, z + 0.055, 0.195, 0.2, 0.22);
-  }
-  // Head, ears, hair and facial features
-  f(hair, 0, 0.084, -0.068, 0.916, 0.95, 0.82);
-  f(skin, 0, 0, 0, 0.9, 0.92, 0.84);
-  f(skin, 0, -0.154, 0.069, 0.791, 0.58, 0.73);
-  for (const a of [-1, 1]) {
-    f(skin, a * 0.432, -0.06, 0, 0.165, 0.225, 0.125);
-    if (buns) f(accent, a * 0.45, -0.178, 0.044, 0.068, 0.107, 0.059);
-    f(white, a * 0.166, -0.055, 0.392, 0.185, 0.193, 0.08);
-    f(hair, a * 0.166 + 0.017, -0.048, 0.428, 0.118, 0.157, 0.041);
-    f(white, a * 0.166 + 0.037, -0.01, 0.451, 0.033, 0.042, 0.019);
-    f(
-      hair,
-      a * 0.179,
-      0.083,
-      0.401,
-      0.225,
-      strong ? 0.071 : 0.048,
-      0.047,
-      a * (strong ? 0.28 : 0.12),
+      0.107,
+      0.05,
+      0.114,
+      Math.atan2(tx - ex, ey - ty),
+      2,
     );
   }
-  f(skin, 0.007, -0.14, 0.43, 0.111, 0.089, 0.091);
-  if (style === 0) {
-    f(hair, 0, -0.345, 0.158, 0.631, 0.267, 0.55);
-    for (const a of [-1, 1])
-      f(hair, a * 0.299, -0.248, 0.203, 0.116, 0.294, 0.229, -a * 0.49);
+  shape(skin, 0, 0, 0, 0.236, 0.309, 0.266, 0, 8, face);
+  shape(black, 0, 0.081, -0.021, 0.251, 0.185, 0.275, 0, 1, face);
+  for (const side of [-1, 1]) {
+    shape(skin, side * 0.116, -0.014, 0, 0.042, 0.084, 0.049, 0, 1, face);
+    shape(
+      black,
+      side * 0.049,
+      0.004,
+      0.122,
+      0.044,
+      Math.sin(time * 2.13) > 0.99 ? 0.003 : 0.015,
+      0.012,
+      0,
+      1,
+      face,
+    );
+    shape(
+      black,
+      side * 0.05,
+      0.029,
+      0.118,
+      0.063,
+      0.01,
+      0.012,
+      side * 0.11,
+      1,
+      face,
+    );
+    if (style === 1)
+      shape(
+        0xb89651,
+        side * 0.12,
+        -0.067,
+        0.002,
+        0.026,
+        0.051,
+        0.027,
+        0,
+        1,
+        face,
+      );
   }
-  f(hair, 0, -0.259, 0.408, 0.239, 0.101, 0.035, 0.025);
-  f(white, 0, -0.239, 0.43, 0.183, 0.044, 0.02, 0.025);
-  if (buns) {
-    for (const a of [-1, 1]) {
-      f(hair, a * 0.246, 0.31, 0.117, 0.54, 0.377, 0.545, -a * 0.55);
-      f(accent, a * 0.361, 0.385, 0.01, 0.317, 0.218, 0.32, -a * 0.55);
-      f(hair, a * 0.474, 0.491, -0.008, 0.45, 0.45, 0.45);
-    }
-  } else if (cap) {
-    f(shirt, 0, 0.315, 0, 1.01, 0.547, 0.96);
-    f(accent, 0.071, 0.188, 0.305, 1.074, 0.086, 0.84, -0.041);
-    f(white, 0, 0.349, 0.462, 0.177, 0.169, 0.063);
-    for (const a of [-1, 1])
-      f(accent, a * 0.455, -0.077, 0.016, 0.182, 0.305, 0.28);
-  } else {
-    for (let j = -3; j <= 3; j++)
-      f(hair, j * 0.108, 0.396 - 0.011 * j * j, 0.115, 0.263, 0.277, 0.55);
-    f(accent, 0, 0.207, 0.018, 0.939, 0.136, 0.86);
-    f(white, 0, 0.211, 0.445, 0.134, 0.085, 0.04);
+  shape(skin, 0, -0.026, 0.135, 0.041, 0.071, 0.044, 0, 1, face);
+  shape(0x42231e, 0, -0.078, 0.126, 0.078, 0.014, 0.017, 0, 1, face);
+  if (style === 0)
+    shape(black, 0, -0.107, 0.045, 0.172, 0.103, 0.183, 0, 1, face);
+  if (style === 1)
+    shape(black, 0, 0.094, -0.147, 0.19, 0.193, 0.192, 0, 1, face);
+  if (style === 2) {
+    shape(shirt, 0, 0.103, 0, 0.276, 0.174, 0.299, 0, 1, face);
+    shape(black, 0, 0.065, 0.149, 0.268, 0.029, 0.202, -0.026, 1, face);
   }
 }

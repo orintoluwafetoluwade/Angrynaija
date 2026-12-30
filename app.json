@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Angry Naija",
+    "name": "Happy Naija",
     "slug": "angry-naija",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "landscape",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.thresherdevs.angrynaija",
-      "versionCode": 3,
+      "versionCode": 4,
       "edgeToEdgeEnabled": true,
       "permissions": []
     },

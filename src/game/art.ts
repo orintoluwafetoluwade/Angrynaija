@@ -1,5 +1,13 @@
+import { dust } from "./dust";
+import { anatomy } from "./anatomy";
+import { finish } from "./surfaces";
+import { drawLength } from "./aiming";
+import { casting } from "./hardSurface";
+import { neighbourhood, breeze } from "./neighbourhood";
+import { contacts } from "./light";
+import { skins, contactGate, ballRadius } from "./barriers";
 import { district, weather } from "./locations";
-import { sign } from "./labels";
+import { sign, targetNames } from "./labels";
 import { tiers } from "../data/levels";
 import { person } from "./people";
 import bus from "./danfo.json";
@@ -12,14 +20,44 @@ const ink = 0x182d40,
   cream = 0xfff2ce,
   teal = 0x038a71;
 // Batch by geometry. All coordinates in metres, with Z towards the player.
-export function batch(scene: T.Scene, n: number) {
-  const mat = new T.MeshStandardMaterial({ roughness: 0.78 });
+export function batch(scene: T.Scene, n: number, quality = 2, dynamic = false) {
+  const mat =
+    quality < 2
+      ? new T.MeshLambertMaterial()
+      : new T.MeshStandardMaterial({ roughness: 0.78 });
+  const enamel = dynamic
+    ? new T.MeshStandardMaterial({ roughness: 0.33, metalness: 0.24 })
+    : mat;
+  const timber = dynamic ? finish("wood", quality) : null;
+  const iron = dynamic ? finish("iron", quality) : null;
+  const plaster = !dynamic && n > 200 ? finish("wall", quality, 2, 1) : null;
   const meshes = [
     new T.BoxGeometry(),
-    new T.SphereGeometry(0.5, 12, 8),
+    new T.SphereGeometry(0.5, quality === 0 ? 7 : 10, quality === 0 ? 5 : 7),
     new T.CylinderGeometry(0.5, 0.5, 1, 10),
-  ].map((g) => {
-    const m = new T.InstancedMesh(g, mat, n);
+    ...(dynamic
+      ? [casting(), new T.BoxGeometry(), new T.BoxGeometry(), ...anatomy()]
+      : plaster
+        ? [new T.BoxGeometry()]
+        : [
+            new T.BoxGeometry(),
+            new T.BoxGeometry(),
+            new T.BoxGeometry(),
+            ...anatomy(),
+          ]),
+  ].map((g, index) => {
+    const m = new T.InstancedMesh(
+      g,
+      index === 3
+        ? (plaster ?? enamel)
+        : index === 4 && timber
+          ? timber
+          : index === 5 && iron
+            ? iron
+            : mat,
+      index === 3 ? 384 : index > 3 ? 192 : n,
+    );
+    if (dynamic) m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     m.count = 0;
     m.frustumCulled = false;
     m.castShadow = true;
@@ -42,6 +80,7 @@ export function batch(scene: T.Scene, n: number) {
     parent?: T.Matrix4,
     tilt = 0,
   ) {
+    if (meshes[type].count >= meshes[type].instanceMatrix.count) return;
     const m = meshes[type],
       i = m.count++;
     o.position.set(x, y, z);
@@ -59,6 +98,17 @@ export function batch(scene: T.Scene, n: number) {
     },
     flush() {
       for (const m of meshes) {
+        m.visible = m.count > 0;
+        if (!m.visible) continue;
+        if (dynamic) {
+          m.instanceMatrix.clearUpdateRanges();
+          m.instanceMatrix.addUpdateRange(0, m.count * 16);
+          if (m.instanceColor) {
+            m.instanceColor.setUsage(T.DynamicDrawUsage);
+            m.instanceColor.clearUpdateRanges();
+            m.instanceColor.addUpdateRange(0, m.count * 3);
+          }
+        }
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
@@ -70,11 +120,15 @@ export function batch(scene: T.Scene, n: number) {
         m.dispose();
       }
       mat.dispose();
+      if (dynamic) enamel.dispose();
+      timber?.dispose();
+      iron?.dispose();
+      plaster?.dispose();
     },
   };
 }
 export function street(scene: T.Scene, l: Level, q: number) {
-  const b = batch(scene, 1600),
+  const b = batch(scene, 1600, q),
     p = b.draw;
   const accent = [
     0xf55e35, 0x00a7b2, 0xeeb530, 0xef6677, 0x198676, 0x655595, 0xf18126,
@@ -94,30 +148,72 @@ export function street(scene: T.Scene, l: Level, q: number) {
       "#ffa348",
     ][l.id - 1],
   );
-  scene.fog = new T.Fog(scene.background, 18.7, 34);
-  p(0xb2774c, 0, -0.66, 0, 70, 1, 40);
-  p(0xffca80, 0, -0.09, 0, 70, 0.18, 2.6);
-  p(0x556274, 0, -0.08, -3, 70, 0.15, 3.5);
-  p(0x80bb65, 0, -0.1, -11, 70, 0.2, 12);
+  const clearDistrict = neighbourhood(scene, p, l.id, q, scene.background);
+  p(0xb2774c, 0, -0.66, 16.5, 120, 1, 67);
+  p(0x484439, 0, -0.094, 0, 70, 0.18, 2.6);
+
+  p(0x776944, 0, -0.1, -11, 70, 0.2, 12);
   for (let i = -18; i <= 18; i++) {
-    p(cream, i * 2, 0, -3, 1, 0.02, 0.1);
+    p(cream, i * 2, 0.036, -3, 1, 0.02, 0.1);
     p(i % 2 ? ink : gold, i, 0, -1.35, 1, 0.16, 0.18);
-    p(i % 2 ? 0xf7ab59 : 0xe79144, i, -0.13, 1.31, 0.98, 0.25, 0.18);
-    const h = 1.93 + Math.sin(i * 77 + l.id) * 1.3;
-    p(0x6896aa, i * 2, h / 2, -17, 1.85, h, 2);
-    if (q)
-      for (let j = 1; j < h; j++) p(0xd3e6db, i * 2, j, -15.96, 1.2, 0.23, 0.1);
+    p(i % 2 ? 0x948777 : 0x706557, i, -0.13, 1.31, 0.98, 0.25, 0.18);
+    const h = 1.77 + Math.sin(i * 77 + l.id) * 1.34;
+    p(0x48688b, i * 2, h / 2, -17, 1.85, h, 2);
+    if (q && Math.abs(i) < 12) {
+      p(0x566476, i * 2, h + 0.17, -17, 0.86, 0.34, 0.93);
+      if (i % 3 === 0)
+        p(0x37383e, i * 2 + 0.22, h + 0.58, -17, 0.032, 0.82, 0.032);
+      for (let j = 0.3; j < h; j += 0.48)
+        for (let f = -1; f <= 1; f++)
+          p(
+            (j + i) % 2 < 0.3 ? 0xd4b792 : 0x243642,
+            i * 2 + f * 0.56,
+            j,
+            -15.97,
+            0.37,
+            0.25,
+            0.07,
+          );
+    }
   }
   district(p, l.id);
   if (l.id === 1)
     for (let i = -4; i <= 4; i++) {
       const x = i * 5 + (l.id % 3),
-        y = i % 2 ? 2 : 2.55;
-      p(i % 2 ? 0xeaa16b : 0xffda98, x, y / 2, -8, 4.6, y, 3);
-      p(i % 2 ? accent : teal, x, y, -8, 5, 0.25, 3.6);
+        y = i % 2 ? 1.95 : 2.28;
+      p(
+        [0xd2ac81, 0xdbb67e, 0x8da29a, 0xcd8871][(i + 4) % 4],
+        x,
+        y / 2,
+        -8,
+        4.6,
+        y,
+        3,
+        0,
+        3,
+      );
+      p(i % 2 ? 0x84432e : 0x476563, x, y, -8, 5, 0.25, 3.6);
       for (const k of [-1, 0, 1]) {
+        if (q && Math.abs(i) <= 2) {
+          if (k)
+            for (let strip = -2; strip <= 2; strip++)
+              p(
+                0x564e44,
+                x + 1.35 * k + strip * 0.16,
+                1,
+                -6.32,
+                0.025,
+                0.82,
+                0.026,
+              );
+          else {
+            for (let panel = 0; panel < 11; panel++)
+              p(0x5b5144, x, 0.08 + panel * 0.155, -6.31, 0.9, 0.018, 0.042);
+            p(0xc0ac89, x + 0.28, 0.83, -6.25, 0.05, 0.24, 0.05);
+          }
+        }
         p(cream, x + 1.35 * k, 1, -6.46, 1.1, k ? 0.95 : 2, 0.1);
-        p(0x28506a, x + 1.35 * k, 1, -6.39, 0.94, k ? 0.79 : 1.88, 0.08);
+        p(0x19292c, x + 1.35 * k, 1, -6.39, 0.94, k ? 0.79 : 1.88, 0.08);
       }
       for (let j = -5; j <= 5; j++)
         p(
@@ -133,34 +229,17 @@ export function street(scene: T.Scene, l: Level, q: number) {
           undefined,
           -0.3,
         );
+      if (q && Math.abs(i) <= 2) {
+        p(0x765340, x, 0.108, -6.45, 4.57, 0.215, 0.14);
+        p(0x43372c, x + 1.97, 1.04, -6.34, 0.085, 2.04, 0.08, 0, 2);
+        p(0x948a79, x - 1.94, 1.49, -6.27, 0.38, 0.53, 0.23);
+        p(0x242829, x - 1.94, 1.59, -6.145, 0.24, 0.137, 0.03);
+      }
       if (i % 2) {
         p(0x875430, x + 2.3, 1.9, -5.5, 0.24, 4, 0.23, -0.08, 2);
-        for (let a = 0; a < 7; a++)
-          p(
-            a % 2 ? 0x219766 : 0x75ba39,
-            x + 2.45 + Math.cos(a) * 0.64,
-            3.92 + Math.sin(a) * 0.35,
-            -5.4 + a * 0.04,
-            1.7,
-            0.4,
-            0.52,
-            Math.sin(a) * 0.55,
-            1,
-          );
       } else {
         p(0x544545, x + 2, 2.35, -5, 0.14, 4.7, 0.14);
         p(ink, x + 2, 4.36, -5, 1, 0.1, 0.12);
-        for (let j = 0; j < 12; j++)
-          p(
-            ink,
-            x + 2 + ((j + 0.5) * 10) / 12,
-            4.35 - 0.62 * Math.sin((Math.PI * (j + 0.5)) / 12),
-            -5,
-            0.86,
-            0.033,
-            0.03,
-            -0.195 * Math.cos((Math.PI * (j + 0.5)) / 12),
-          );
       }
     }
   // Lagos danfo with black stripes and split windows
@@ -177,7 +256,11 @@ export function street(scene: T.Scene, l: Level, q: number) {
   geo.computeVertexNormals();
   const van = new T.Mesh(
     geo,
-    new T.MeshStandardMaterial({ vertexColors: true }),
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.24,
+      metalness: 0.15,
+    }),
   );
   van.position.set(x, 0, -4);
   van.rotation.y = -0.16;
@@ -289,10 +372,14 @@ export function street(scene: T.Scene, l: Level, q: number) {
   b.flush();
   return {
     ...b,
-    move(time: number) {
+    move(time: number, pan = 0, yaw = 0) {
+      clearDistrict.move(time, pan, yaw);
       van.position.x = 16 - ((time * 2.45 + 12) % 32);
     },
     dispose() {
+      scene.background = null;
+      scene.fog = null;
+      clearDistrict.dispose();
       scene.remove(van);
       geo.dispose();
       van.material.dispose();
@@ -301,14 +388,57 @@ export function street(scene: T.Scene, l: Level, q: number) {
   };
 }
 export function actors(scene: T.Scene, g: Game) {
-  const labels = g.blocks.map((b) => {
-    const s = sign(b.target.label);
-    scene.add(s.mesh);
-    return s;
-  });
-  const b = batch(scene, 1000),
+  const shade = contacts(scene),
+    powder = dust(scene);
+  const labels = targetNames(
+    scene,
+    g.blocks.map((v) => v.target.label),
+  );
+  const b = batch(scene, 1800, 2, true),
     p = b.draw,
     root = new T.Object3D();
+  // Reuse two textures for all rising point badges, even in a full collapse.
+  const scores = [100, 150].map((value) => sign("+" + value, 1.04, 0.61));
+  const badges: {
+    mesh: T.Mesh;
+    x: number;
+    y: number;
+    age: number;
+    gold: boolean;
+  }[] = [];
+  function award(x: number, y: number, points: number) {
+    if (badges.length >= 12) badges.shift()?.mesh.removeFromParent();
+    const mesh = scores[points === 100 ? 0 : 1].mesh.clone();
+    scene.add(mesh);
+    badges.push({ mesh, x, y, age: 0, gold: points > 100 });
+  }
+  function lift(delta: number) {
+    for (let i = badges.length - 1; i >= 0; i--) {
+      const item = badges[i];
+      const t = (item.age += delta / 0.86);
+      if (t >= 1) {
+        item.mesh.removeFromParent();
+        badges.splice(i, 1);
+        continue;
+      }
+      const k =
+        Math.min(1, t * 9, (1 - t) * 4) *
+        (item.gold ? 1.23 : 0.9) *
+        (1 + 0.19 * Math.sin(t * 12) * (1 - t));
+      const y = item.y + 0.32 + t * 1.28;
+      item.mesh.position.set(item.x, y, 1.22);
+      item.mesh.scale.setScalar(k);
+      p(
+        item.gold ? 0x992556 : 0x241342,
+        item.x,
+        y,
+        1.15,
+        1.12 * k,
+        0.46 * k,
+        0.08,
+      );
+    }
+  }
   const impacts = g.blocks.map(() => 1);
   let reload = 0,
     prevBall = "",
@@ -338,8 +468,26 @@ export function actors(scene: T.Scene, g: Game) {
       );
     }
   };
+  const guards = g.blocks.map((b) => b.frame);
   function resist(block: Game["blocks"][number]) {
-    impacts[g.blocks.indexOf(block)] = 0;
+    const index = g.blocks.indexOf(block);
+    impacts[index] = 0;
+    if (guards[index] !== block.frame) {
+      const { x, y } = block.body.position;
+      for (let i = 0; i < 10; i++) {
+        const side = i % 2 ? 1 : -1;
+        chips.push({
+          x: x + side * 0.56,
+          y: y + 0.1 * (i - 4),
+          z: 0.72,
+          v: 1 + Math.random() * 3,
+          u: side * (1 + Math.random() * 2),
+          t: 0,
+          c: i % 3 ? (guards[index] === 2 ? 0x7fddff : 0xffb44f) : cream,
+        });
+      }
+      guards[index] = block.frame;
+    }
   }
   const chips: {
     x: number;
@@ -352,6 +500,7 @@ export function actors(scene: T.Scene, g: Game) {
   }[] = [];
   function burst(block: Game["blocks"][number], q: number) {
     const { x, y } = block.body.position;
+    award(x, y, 100);
     for (let i = 0; i < 6 + q * 7; i++)
       chips.push({
         x,
@@ -363,6 +512,163 @@ export function actors(scene: T.Scene, g: Game) {
         c: i % 3 ? COLORS[block.target.kind] : cream,
       });
   }
+  // Gates burst into rotating pieces. Keep the particle count independent of frame rate.
+  const blasts: {
+    x: number;
+    y: number;
+    age: number;
+    color: number;
+  }[] = [];
+  const flash = g.gates.map(() => 1);
+  function smash(event: NonNullable<Game["gateEvent"]>, q: number) {
+    const { index, x, y } = event;
+    const gate = g.gates[index],
+      skin = skins[gate.skin];
+    if (event.points) award(x, y, event.points);
+    flash[index] = 0;
+    if (blasts.length >= 4) blasts.shift();
+    blasts.push({ x, y, age: 0, color: skin.paint });
+    const count = gate.hp ? 8 : 18 + q * 8;
+    for (let i = 0; i < count; i++) {
+      chips.push({
+        x: gate.x,
+        y: gate.hp ? y : (gate.height * (i + 0.5)) / count,
+        z: Math.random() * 1.2,
+        v: 1 + Math.random() * 4,
+        u: (Math.random() - 0.42) * 7,
+        t: 0,
+        c: [skin.paint, skin.trim, cream, gold][i % 4],
+      });
+    }
+  }
+  function roadworks(time: number, delta: number) {
+    const front = g.gates.findIndex((gate) => gate.hp > 0);
+    g.gates.forEach((gate, i) => {
+      if (!gate.hp) return;
+      const { height: h, skin } = gate,
+        { paint, trim } = skins[skin];
+      const t = (flash[i] = Math.min(1, flash[i] + delta * 2));
+      const x = gate.x + 0.14 * Math.sin(32 * t) * (1 - t) ** 2;
+      const color = t < 0.17 ? cream : paint;
+      shade.at(x + 0.24, -0.08, 2.15, 2);
+      p(ink, x, 0.08, 0, 0.92, 0.16, 1.38);
+      p(trim, x, h / 2, 0, 0.31, h, 1.02);
+      const n = Math.ceil(h / 0.52);
+      for (let j = 0; j < n; j++) {
+        const cy = (h * (j + 0.5)) / n;
+        p(color, x, cy, 0, 0.36, h / n - 0.037, 1.1, 0, 5);
+        // Recessed face and hinge barrels read from both orbit directions.
+        for (const side of [-1, 1]) {
+          p(trim, x + side * 0.179, cy, 0, 0.014, (h / n) * 0.64, 0.85, 0, 3);
+          p(color, x + side * 0.188, cy, 0, 0.013, (h / n) * 0.53, 0.76, 0, 5);
+        }
+        if (j % 2 === 0) {
+          p(0x343651, x - 0.169, cy, 0.489, 0.107, 0.25, 0.11, 0, 2);
+          p(0xffd36f, x - 0.169, cy, 0.489, 0.118, 0.092, 0.118, 0, 2);
+        }
+        p(
+          skin === "glass" ? cream : trim,
+          x - 0.055,
+          cy,
+          0.56,
+          0.083,
+          (h / n) * 0.75,
+          0.03,
+          -0.39,
+        );
+        // Rolled edges, chipped paint and steel fasteners.
+        p(0x43536a, x, cy + (h / n) * 0.42, 0, 0.38, 0.042, 1.126);
+        p(0xffecbb, x, cy + (h / n) * 0.42, 0.57, 0.34, 0.019, 0.013);
+        for (const side of [-1, 1]) {
+          p(
+            0xc6d9ed,
+            x + 0.115 * side,
+            cy - 0.111,
+            0.569,
+            0.053,
+            0.053,
+            0.028,
+            0,
+            1,
+          );
+          p(
+            trim,
+            x + 0.182 * side,
+            cy + 0.071,
+            0.23 * Math.cos(j),
+            0.017,
+            0.031,
+            0.27,
+          );
+        }
+        if (skin === "steel" && gate.hp === 1)
+          p(ink, x, cy, 0.59, 0.047, h / n, 0.04, j % 2 ? 0.54 : -0.54);
+      }
+      // Hazard tape, alternating reflector lamps and a pulsing latch.
+      for (const y of [0.28, h - 0.26]) {
+        p(ink, x, y, 0.61, 0.71, 0.27, 0.13, 0, 3);
+        for (const dx of [-0.23, 0, 0.23])
+          p(gold, x + dx, y, 0.69, 0.115, 0.24, 0.04, -0.42);
+      }
+      for (const dx of [-0.19, 0.19]) {
+        p(ink, x + dx, h + 0.05, 0.4, 0.22, 0.13, 0.2);
+        p(
+          Math.sin(time * 7 + dx * 9) > 0 ? gold : 0xff364f,
+          x + dx,
+          h + 0.16,
+          0.4,
+          0.2,
+          0.2,
+          0.2,
+          0,
+          1,
+        );
+      }
+      // Edge lamps show remaining durability without suggesting an aim point.
+      for (let j = 0; j < gate.hp; j++)
+        p(
+          0x7affaa,
+          x + (j - (gate.hp - 1) / 2) * 0.24,
+          h - 0.56,
+          0.61,
+          0.18,
+          0.12,
+          0.08,
+        );
+      if (i === front) {
+        // The live canopy retracts as the next gate takes over.
+        const span = 6.4 - x;
+        p(trim, x + span / 2, h, -0.4, span, 0.075, 0.1);
+        for (let j = 0; j < 21; j++) {
+          const k = ((j + time * 2) % 21) / 21;
+          p(j % 3 ? color : cream, x + span * k, h, 0.08, 0.19, 0.07, 0.11);
+        }
+      }
+    });
+    for (let i = blasts.length - 1; i >= 0; i--) {
+      const fx = blasts[i],
+        k = (fx.age += delta / 0.56);
+      if (k >= 1) {
+        blasts.splice(i, 1);
+        continue;
+      }
+      halo(fx.x, fx.y, 1, 0.3 + 1.45 * k, k, fx.color);
+      for (let j = 0; j < 13; j++) {
+        const a = j * 2.4,
+          r = (1 - (1 - k) ** 3) * (j % 2 ? 1.4 : 0.97);
+        p(
+          j % 2 ? cream : gold,
+          fx.x + r * Math.cos(a),
+          fx.y + r * Math.sin(a),
+          0.92,
+          0.72 * (1 - k),
+          0.13 * (1 - k),
+          0.07,
+          a,
+        );
+      }
+    }
+  }
   const walkers = Array.from({ length: 10 }, (_, i) => ({
     x: i * 2.6 - 13,
     speed: i === 1 ? 2.1 : 0.68,
@@ -370,9 +676,33 @@ export function actors(scene: T.Scene, g: Game) {
     phase: i,
     next: 0.5 + Math.random() * 3,
   }));
-  function life(time: number, delta: number) {
+  const wheelFrame = new T.Object3D();
+  function life(time: number, delta: number, q: number, panOffset: number) {
+    if (![2, 5, 8, 9].includes(g.level.id)) {
+      wheelFrame.position.set(16 - ((time * 2.45 + 12) % 32), 0, -4);
+      wheelFrame.rotation.y = -0.16;
+      wheelFrame.updateMatrix();
+      for (const side of [-1, 1])
+        for (const end of [-1, 1])
+          for (let j = 0; j < 3; j++) {
+            const a = (time * 2.45) / 0.33 + (j * Math.PI) / 3;
+            p(
+              ink,
+              end * 1.05,
+              0.32,
+              side * 0.838,
+              0.316,
+              0.042,
+              0.016,
+              a,
+              0,
+              wheelFrame.matrix,
+            );
+          }
+    }
     if (![2, 5, 8].includes(g.level.id))
       for (const [i, w] of walkers.entries()) {
+        if (!q && i % 2) continue;
         if (time > w.next) {
           w.next = time + 1.6 + Math.random() * 3;
           w.speed =
@@ -390,25 +720,33 @@ export function actors(scene: T.Scene, g: Game) {
           z = -5.36 - (i % 3) * 0.32,
           a = w.speed ? Math.sin(w.phase) * (w.speed > 2 ? 0.78 : 0.43) : 0,
           y = 0.64 + 0.085 * Math.abs(a);
+        if (Math.abs(x - panOffset) > (q ? 12 : 9)) continue;
+        shade.at(x, z, 0.96, 0.65);
         const fabric = [0xff398a, 0x2c76f5, 0xffa420, 0x00c997, 0xf44126][
             i % 5
           ],
           skin = i % 2 ? 0x76391d : 0xa35829;
         for (const k of [-1, 1]) {
-          p(
+          const lift =
+            Math.max(0, k * Math.cos(w.phase) * w.dir) *
+            Math.min(w.speed * 0.094, 0.21);
+          const knee = x + k * a * 0.21 + w.dir * lift * 0.58;
+          const legZ = z + k * 0.062;
+          rod(ink, x, y - 0.18, legZ, knee, 0.26 + lift * 0.7, legZ, 0.135);
+          rod(
             ink,
-            x + k * a * 0.21,
-            0.245,
-            z + k * 0.062,
-            0.124,
-            0.5,
-            0.14,
-            k * a,
+            knee,
+            0.26 + lift * 0.7,
+            legZ,
+            x + k * a * 0.42,
+            0.08 + lift,
+            legZ,
+            0.108,
           );
           p(
             cream,
             x + k * a * 0.42,
-            0.075,
+            0.068 + lift,
             z + k * 0.062,
             0.21,
             0.105,
@@ -432,26 +770,28 @@ export function actors(scene: T.Scene, g: Game) {
           x,
           y,
           z,
-          0.32,
+          0.26,
           0.48,
-          0.34,
+          0.243,
           w.dir * (w.speed > 2 ? -0.18 : 0),
           2,
         );
-        p(skin, x + w.dir * 0.045, y + 0.38, z, 0.31, 0.37, 0.32, 0, 1);
+        p(cream, x, y + 0.126, z, 0.27, 0.029, 0.253, 0, 2);
+        p(ink, x + w.dir * 0.09, y + 0.39, z + 0.069, 0.022, 0.014, 0.04, 0, 1);
+        p(skin, x + w.dir * 0.045, y + 0.38, z, 0.174, 0.206, 0.18, 0, 1);
         p(
           i % 3 ? ink : fabric,
           x + 0.04 * w.dir,
-          y + 0.505,
+          y + 0.454,
           z,
-          0.35,
-          0.195,
-          0.34,
+          0.182,
+          0.111,
+          0.187,
           0,
           1,
         );
         if (i % 3 === 0)
-          p(fabric, x + 0.16 * w.dir, y + 0.485, z, 0.29, 0.044, 0.32);
+          p(fabric, x + 0.16 * w.dir, y + 0.485, z, 0.15, 0.028, 0.18);
       }
     // Two lanes. The taxi follows the van, bikes travel in the opposite direction.
     if (g.level.id === 5) return;
@@ -461,16 +801,25 @@ export function actors(scene: T.Scene, g: Game) {
           ? ((i * 8 + time * 4.1) % 32) - 16
           : 16 - ((time * 2.45 + 4 + (i === 2 ? 16 : 0)) % 32),
         z = bike ? -2.18 : -3.95;
-      p(0x383949, x, 0.012, z, bike ? 1.75 : 3, 0.02, bike ? 0.61 : 1.2, 0, 1);
+      shade.at(x, z, bike ? 2.2 : 4, bike ? 1 : 1.95, 0.026);
       for (const a of [-1, 1]) {
         const u = x + a * (bike ? 0.49 : 0.83),
           f = z + (bike ? 0 : 0.57);
         p(ink, u, 0.26, f, 0.52, 0.18, 0.52, 0, 2, undefined, 1.57);
         p(cream, u, 0.26, f + 0.1, 0.27, 0.045, 0.27, 0, 2, undefined, 1.57);
-        p(ink, u, 0.26, f + 0.13, 0.21, 0.05, 0.024, time * 10);
+        p(
+          ink,
+          u,
+          0.26,
+          f + 0.13,
+          0.21,
+          0.05,
+          0.024,
+          (time * (bike ? -4.1 : 2.45)) / 0.26,
+        );
       }
       if (bike) {
-        const c = i === 1 ? 0xff3456 : 0x36bffa;
+        const c = i === 1 ? 0x923f29 : 0x3b6574;
         p(c, x, 0.51, z, 0.92, 0.23, 0.32, -0.12, 1);
         p(ink, x + 0.38, 0.56, z, 0.075, 0.66, 0.082, 0.36);
         p(gold, x + 0.45, 0.79, z, 0.17, 0.18, 0.22, 0, 1);
@@ -481,11 +830,30 @@ export function actors(scene: T.Scene, g: Game) {
         p(gold, x + 0.015, 1.315, z, 0.415, 0.265, 0.405, 0, 1);
         p(0x77cdeb, x + 0.169, 1.218, z, 0.156, 0.15, 0.315, 0, 1);
       } else {
-        const c = i === 0 ? gold : 0xf34c6c;
-        p(c, x, 0.58, z, 2.64, 0.57, 1.03);
-        p(c, x, 0.94, z, 1.7, 0.56, 0.96);
+        const c = i === 0 ? gold : 0x813934;
+        p(c, x, 0.58, z, 2.64, 0.57, 1.03, 0, 3);
+        p(c, x, 0.94, z, 1.7, 0.56, 0.96, 0, 3);
+        p(c, x, 1.18, z, 1.75, 0.24, 1, 0, 1);
+        for (const end of [-1, 1])
+          p(c, x + end * 1.28, 0.58, z, 0.36, 0.56, 1.02, 0, 1);
         for (const a of [-1, 1])
           p(ink, x + a * 0.38, 0.99, z + 0.49, 0.66, 0.36, 0.04);
+        for (const side of [-1, 1]) {
+          p(0x232d42, x + side * 1.29, 0.42, z, 0.28, 0.14, 1.1, 0, 3);
+          p(0x486074, x + side * 0.836, 0.966, z, 0.045, 0.33, 0.88, 0, 3);
+          p(cream, x + side * 0.25, 0.723, z + 0.526, 0.154, 0.032, 0.04);
+          p(
+            side < 0 ? cream : 0xfb392a,
+            x + side * 1.409,
+            0.631,
+            z + 0.319,
+            0.083,
+            0.155,
+            0.28,
+            0,
+            3,
+          );
+        }
         p(ink, x, 0.58, z + 0.53, 2.61, 0.085, 0.03);
         p(cream, x - 1.31, 0.61, z, 0.05, 0.22, 0.94);
         if (!i) p(cream, x, 1.31, z, 0.49, 0.19, 0.29);
@@ -507,29 +875,129 @@ export function actors(scene: T.Scene, g: Game) {
       1,
     );
   }
-  function shooter(time: number) {
-    p(0x87532d, -5.87, 0.024, 0, 1.24, 0.045, 0.9, 0, 1);
+  const joint = new T.Object3D(),
+    up = new T.Vector3(0, 1, 0),
+    axis = new T.Vector3();
+  function rod(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    u: number,
+    v: number,
+    w: number,
+    width: number,
+  ) {
+    axis.set(u - x, v - y, w - z);
+    const length = axis.length();
+    joint.position.set((x + u) / 2, (y + v) / 2, (z + w) / 2);
+    joint.quaternion.setFromUnitVectors(up, axis.normalize());
+    joint.updateMatrix();
+    p(c, 0, 0, 0, width, length, width, 0, 2, joint.matrix);
+  }
+  function shooter(time: number, aim: Aim, draw: number) {
+    const heroX = -6.06;
+    const gripX = -5 + draw * Math.cos((aim.angle * Math.PI) / 180);
+    const gripY = 1.1 + draw * Math.sin((aim.angle * Math.PI) / 180);
+    shade.at(heroX, 0, 1.95, 1.18);
+    shade.at(-5, 0, 1.4, 1.18);
+    const cleared = g.blocks.every((v) => v.broken);
     person(
       p,
       g.hero,
-      -5.87,
+      heroX,
       time,
       g.flying ? Math.max(0, 1 - g.time * 3) : 0,
       false,
       g.custom,
+      !g.flying && g.shots
+        ? { x: gripX - heroX - 0.16, y: gripY - 0.05 }
+        : undefined,
+      cleared ? "cheer" : !g.shots && !g.flying ? "miss" : "ready",
     );
+    // The fork straddles the firing plane. Both bands meet at the leather pocket.
+    p(ink, -5, 0.055, 0, 0.86, 0.11, 0.78, 0, 2);
+    p(gold, -5, 0.14, 0, 0.65, 0.12, 0.62, 0, 2);
+    p(0x783519, -5, 0.41, 0, 0.26, 0.62, 0.26, 0, 2);
+    for (let i = 0; i < 3; i++)
+      p(
+        i === 1 ? cream : teal,
+        -5,
+        0.28 + i * 0.08,
+        0,
+        0.29,
+        0.076,
+        0.29,
+        0,
+        2,
+      );
+    for (const side of [-1, 1]) {
+      const x = -5 + side * 0.18,
+        z = side * 0.51;
+      rod(0xaa5320, -5, 0.56, 0, x, 1.02, z, 0.19);
+      rod(0xc26621, x, 0.96, z, x, 1.24, z, 0.18);
+      p(ink, x, 1.12, z, 0.215, 0.19, 0.215, 0, 2);
+      p(gold, x, 1.12, z, 0.228, 0.09, 0.228, 0, 2);
+      p(0xffbd42, x, 1.25, z, 0.19, 0.13, 0.19, 0, 1);
+      rod(0x341530, x, 1.1, z, gripX - 0.16, gripY, side * 0.11, 0.084);
+      rod(0xc68b43, x, 1.13, z, gripX - 0.16, gripY + 0.03, side * 0.11, 0.045);
+    }
+    p(0x522238, gripX - 0.18, gripY, 0, 0.14, 0.31, 0.35, 0, 1);
+    if (g.flying && g.time < 0.2)
+      halo(-5, 1.1, 0.58, 0.25 + g.time * 2, g.time * 5, gold);
   }
   let partyTime = 0;
-  function frame(aim: Aim, time: number, delta: number, q: number) {
+  function frame(
+    aim: Aim,
+    time: number,
+    delta: number,
+    q: number,
+    pan: number,
+  ) {
     b.reset();
-    life(time, delta);
-    weather(p, g.level.id, time);
+    shade.reset();
+    powder.reset();
+    if (![2, 5, 8, 9].includes(g.level.id))
+      shade.at(16 - ((time * 2.45 + 12) % 32), -4, 5.3, 2.1, 0.018);
+    if (g.flying && !g.released) shade.at(g.ball.position.x, 0, 0.72, 0.54);
+    life(time, delta, q, pan);
+    roadworks(time, delta);
+    lift(delta);
+    weather(p, g.level.id, time, q);
+    if (g.level.id === 1) breeze(p, time);
     const party = g.level.id === 10 && g.blocks.every((v) => v.broken);
-    if (!party) shooter(time);
+    const angle = (aim.angle * Math.PI) / 180;
+    const stretch = drawLength(aim.power);
+    const pull = g.flying
+      ? -stretch * Math.cos(44 * g.time) * Math.exp(-14 * g.time)
+      : g.shots
+        ? -stretch
+        : 0;
+    if (!party) shooter(time, aim, pull);
+    if (!party && g.blocks.every((v) => v.broken)) {
+      partyTime += delta;
+      for (let j = 0; j < (q ? 62 : 24); j++) {
+        const t = partyTime - (j % 6) * 0.055;
+        if (t < 0) continue;
+        const side = j % 2 ? 1 : -1;
+        const y = 0.1 + (6 + (j % 5)) * t - 6 * t * t;
+        if (y > 0)
+          p(
+            [gold, teal, cream, 0xff3577, 0x6d4cff][j % 5],
+            2.8 + side * (5 - t * (1.7 + (j % 7))),
+            y,
+            0.83 + 0.12 * (j % 5),
+            0.085,
+            0.216,
+            0.052,
+            t * 9 + j,
+          );
+      }
+    }
     if (party) {
       partyTime += delta;
       const join = 1 - (1 - Math.min(1, partyTime / 0.75)) ** 3;
-      for (let i = 0; i < 120; i++) {
+      for (let i = 0; i < (q ? 120 : 42); i++) {
         const k = (time * 2.5 + i * 1.49) % 6;
         p(
           [gold, teal, 0xff438b, cream, 0x854eff][i % 5],
@@ -546,6 +1014,7 @@ export function actors(scene: T.Scene, g: Game) {
       team.forEach((id, i) => {
         const x = 2.7 + (i - (team.length - 1) / 2) * 1.85;
         const from = i === 0 ? -5.87 : 12 + i;
+        shade.at(from + (x - from) * join, 0, 1.95, 1.18);
         person(
           p,
           id,
@@ -554,29 +1023,13 @@ export function actors(scene: T.Scene, g: Game) {
           Math.abs(Math.sin(time * 6 + i)) * 2.2,
           true,
           id === 3 ? g.custom : undefined,
+          undefined,
+          "cheer",
         );
       });
     }
-    if (![2, 5, 7, 8, 9].includes(g.level.id))
-      for (let i = 0; i < 9; i++) {
-        const x = ((i * 7 + time * 0.16) % 42) - 21;
-        for (let j = -1; j <= 1; j++)
-          p(
-            0xfffbee,
-            x + j * 0.82,
-            3.05 + (i % 3) - Math.abs(j) * 0.22,
-            -10,
-            2,
-            1.2,
-            0.95,
-            0,
-            1,
-          );
-      }
-    g.blocks.forEach(({ body, target, broken, hp }, i) => {
-      const label = labels[i].mesh;
-      label.visible = !broken;
-      if (broken) return;
+    g.blocks.forEach(({ body, target, broken, hp, frame }, i) => {
+      if (broken) return labels.set(i);
       const { x, y, z } = body.position,
         r = body.quaternion;
       root.position.set(x, y, z);
@@ -606,10 +1059,8 @@ export function actors(scene: T.Scene, g: Game) {
       root.updateMatrix();
       const m = root.matrix,
         tier = tiers[target.material];
-      label.position.set(0, 0.028, 0.553).applyMatrix4(m);
-      label.quaternion.copy(root.quaternion);
-      label.scale.copy(root.scale);
-      p(0xa06742, x, 0.012, 0, 1.27, 0.025, 1.27, 0, 1);
+      labels.set(i, m);
+      if (y < 0.92) shade.at(x + 0.09, z, 2.12, 1.92);
       p(
         shock < 0.21 ? 0xffedaa : tier.color,
         0,
@@ -619,11 +1070,11 @@ export function actors(scene: T.Scene, g: Game) {
         0.91,
         1.04,
         0,
-        0,
+        4,
         m,
       );
       p(
-        shock < 0.27 ? 0xb4273b : 0x111031,
+        shock < 0.27 ? 0xb4273b : 0x131a19,
         0,
         0.024,
         0.53,
@@ -631,9 +1082,73 @@ export function actors(scene: T.Scene, g: Game) {
         0.622,
         0.028,
         0,
-        0,
+        3,
         m,
       );
+      // A weathered timber rim surrounds the material-coloured core.
+      for (const side of [-1, 1]) {
+        p(0xb26a38, 0, side * 0.398, 0.521, 1.102, 0.106, 0.016, 0, 4, m);
+        for (let j = 0; j < 3; j++) {
+          const dx = side * (0.15 + j * 0.137);
+          p(
+            j % 2 ? 0x794021 : 0xffc578,
+            dx,
+            0.381 + (j % 2) * 0.036,
+            0.533,
+            0.15,
+            0.015,
+            0.013,
+            0.08 * side,
+            0,
+            m,
+          );
+          p(
+            0x8e4925,
+            side * (frame ? 0.641 : 0.557),
+            0,
+            (j - 1) * 0.32,
+            0.012,
+            0.9,
+            0.025,
+            0,
+            0,
+            m,
+          );
+        }
+      }
+      // Independent beams rotate with the cell; the central name stays readable.
+      if (frame) {
+        const heavy = frame > 1;
+        const rail = shock < 0.16 ? cream : heavy ? 0x63819a : 0xfcc590;
+        const trim = heavy ? 0x5ea7c3 : 0xd69a4b;
+        for (const side of [-1, 1]) {
+          p(rail, side * 0.585, 0, 0, 0.108, 1.06, 1.16, 0, heavy ? 5 : 4, m);
+          p(rail, 0, side * 0.489, 0, 1.22, 0.091, 1.16, 0, heavy ? 5 : 4, m);
+          p(trim, 0, side * 0.492, 0.59, 1.09, 0.064, 0.028, 0, 0, m);
+          p(trim, side * 0.585, 0, 0.59, 0.072, 0.85, 0.035, 0, 0, m);
+          for (const end of [-1, 1]) {
+            p(ink, side * 0.557, end * 0.45, 0.602, 0.158, 0.16, 0.06, 0, 3, m);
+            p(
+              cream,
+              side * 0.557,
+              end * 0.45,
+              0.65,
+              0.08,
+              0.08,
+              0.045,
+              0,
+              1,
+              m,
+            );
+          }
+          if (heavy) p(0x88e8ff, side * 0.646, 0, 0, 0.02, 0.17, 1.15, 0, 0, m);
+        }
+        for (let j = 0; j < frame; j++) {
+          const dx = (j - (frame - 1) * 0.5) * 0.22;
+          p(ink, dx, 0.433, 0.63, 0.213, 0.171, 0.06, 0, 0, m);
+          p(trim, dx, 0.433, 0.67, 0.135, 0.109, 0.032, 0, 0, m);
+        }
+      }
       for (let j = 0; j < tier.hp; j++) {
         const u = (j - (tier.hp - 1) / 2) * 0.31;
         p(ink, u, -0.37, 0.532, 0.295, 0.116, 0.025, 0, 0, m);
@@ -675,23 +1190,53 @@ export function actors(scene: T.Scene, g: Game) {
     prevBall = ballKey;
     wasFlying = g.flying;
     reload = Math.min(1, reload + delta / 0.64);
-    if (!party && (!g.flying || !g.released)) {
+    if (!party && (g.flying ? !g.released : g.shots > 0)) {
       const t = g.flying ? 1 : reload;
       const pos = g.flying ? g.ball.position : trajectory(aim, 0);
-      const x = pos.x,
-        y = pos.y + Math.sin(t * Math.PI) * 0.74;
-      const d = 0.6 * (1 + Math.sin(t * 3 * Math.PI) * (1 - t) * 0.49);
+      const offset = g.flying
+        ? Math.min(0, -stretch * (1 - Math.min(1, g.time / 0.05)))
+        : pull;
+      const x = pos.x + offset * Math.cos(angle),
+        y = pos.y + offset * Math.sin(angle) + Math.sin(t * Math.PI) * 0.33;
+      const d =
+        2 * ballRadius * (1 + Math.sin(t * 3 * Math.PI) * (1 - t) * 0.49);
       const c = energy[g.booster];
       if (t < 1) halo(x, y, 0.22, 0.37 + 0.42 * t, t, c);
       if (g.flying) {
         const last = tail[0];
-        if (!last || Math.hypot(last.x - x, last.y - y) > 0.11)
-          tail.unshift(new T.Vector3(x, y, 0));
-        if (tail.length > 9) tail.pop();
+        if (!last || Math.hypot(last.x - x, last.y - y) > 0.11) {
+          const point = tail.length === 9 ? tail.pop()! : new T.Vector3();
+          tail.unshift(point.set(x, y, 0));
+        }
         if (g.ball.velocity.length() > 1)
           tail.forEach((v, i) => {
-            const k = (9 - i) * 0.044;
-            p(i % 2 ? gold : c, v.x, v.y, -0.09, k, k, k, 0, 1);
+            const k = (9 - i) * ballRadius * 0.15;
+            const iron = g.booster === 1,
+              fire = g.booster === 2;
+            const tint = iron
+              ? i % 2
+                ? 0xc1ffff
+                : 0x418cff
+              : fire
+                ? i < 4
+                  ? 0xffc52a
+                  : 0xf53720
+                : i % 2
+                  ? cream
+                  : c;
+            p(tint, v.x, v.y, -0.09, k * (fire ? 1.68 : 1), k, k, 0, 1);
+            if (iron || fire)
+              for (const side of [-1, 1])
+                p(
+                  iron ? cream : gold,
+                  v.x,
+                  v.y + side * k * 0.65 * Math.sin(time * 19 + i),
+                  0,
+                  k * 0.63,
+                  k * 0.19,
+                  k * 0.22,
+                  side * 0.55,
+                );
           });
       }
       p(g.booster === 1 ? 0x303957 : c, x, y, 0, d, d, d, 0, 1);
@@ -706,18 +1251,6 @@ export function actors(scene: T.Scene, g: Game) {
         (1 - t) * 6.28,
         2,
       );
-      for (const a of [-1, 1])
-        p(
-          ink,
-          x + a * d * 0.17,
-          y + 0.03,
-          d * 0.48,
-          d * 0.1,
-          d * 0.15,
-          0.04,
-          0,
-          1,
-        );
       if (g.booster) {
         for (let j = 0; j < 8; j++) {
           const a = time * 4 + (j * Math.PI) / 4;
@@ -748,26 +1281,32 @@ export function actors(scene: T.Scene, g: Game) {
         }
       }
     }
-    if (!g.flying)
-      for (let i = 1; i <= 65; i++) {
-        const v = trajectory(aim, i * 0.045);
-        if (v.y < 0.29 || v.x > 7) break;
-        const contact = g.blocks.some(({ broken, body }) => {
-          if (broken) return false;
-          const dx = v.x - body.position.x,
-            dy = v.y - body.position.y;
-          const half = body.quaternion.z,
-            w = body.quaternion.w,
-            a = 1 - 2 * half * half,
-            b = 2 * half * w;
-          return (
-            Math.hypot(
-              Math.max(0, Math.abs(a * dx + b * dy) - 0.56),
-              Math.max(0, Math.abs(a * dy - b * dx) - 0.46),
-            ) <= 0.29
-          );
-        });
-        const size = contact ? 0.39 : 0.155;
+    if (!g.flying && g.shots)
+      for (let i = 1; i <= 270; i++) {
+        const v = trajectory(aim, i / 90);
+        if (v.y < ballRadius || v.x > 7) break;
+        const gate = g.gates.find((gate) => contactGate(gate, v.x, v.y));
+        if (!gate && i % 4) continue;
+        const contact =
+          gate ||
+          g.blocks.some(({ broken, body, frame }) => {
+            if (broken) return false;
+            const dx = v.x - body.position.x,
+              dy = v.y - body.position.y;
+            const half = body.quaternion.z,
+              w = body.quaternion.w,
+              a = 1 - 2 * half * half,
+              b = 2 * half * w;
+            return (
+              Math.hypot(
+                Math.max(0, Math.abs(a * dx + b * dy) - (frame ? 0.64 : 0.56)),
+                Math.max(0, Math.abs(a * dy - b * dx) - (frame ? 0.535 : 0.46)),
+              ) <= ballRadius
+            );
+          });
+        const size = contact
+          ? 0.24
+          : 0.097 + 0.02 * Math.sin(i * 0.23 - time * 9);
         p(ink, v.x, v.y, 0, size, size, size, 0, 1);
         p(
           contact ? 0xff4818 : 0xfffff7,
@@ -782,6 +1321,8 @@ export function actors(scene: T.Scene, g: Game) {
         );
         if (contact) break;
       }
+    const limit = [28, 68, 104][q];
+    if (chips.length > limit) chips.splice(0, chips.length - limit);
     for (let i = chips.length - 1; i >= 0; i--) {
       const h = chips[i];
       h.t += delta;
@@ -793,16 +1334,46 @@ export function actors(scene: T.Scene, g: Game) {
         continue;
       }
       const s = (0.86 - h.t) * (i % 3 ? 0.2 : 0.42);
-      p(h.c, h.x, h.y, h.z, s, s, s, h.t * 8, i % 3 ? 0 : 1);
+      if (i % 4 === 0) {
+        powder.puff(h.x, Math.min(h.y, 0.12 + h.t * 0.42), h.z, h.t);
+      } else if (i % 4 === 1) {
+        p(
+          h.t < 0.18 ? cream : gold,
+          h.x,
+          h.y,
+          h.z,
+          s * 2.2,
+          s * 0.24,
+          s * 0.27,
+          Math.atan2(h.v, h.u),
+        );
+      } else
+        p(
+          i % 3 ? 0xe6b57f : h.c,
+          h.x,
+          h.y,
+          h.z,
+          s * 0.31,
+          s * 1.93,
+          s * 0.29,
+          h.t * 12 + i,
+          4,
+        );
     }
+    shade.flush();
     b.flush();
   }
   return {
+    smash,
     burst,
     resist,
     frame,
     dispose() {
-      labels.forEach((l) => l.dispose());
+      shade.dispose();
+      powder.dispose();
+      badges.forEach(({ mesh }) => mesh.removeFromParent());
+      scores.forEach((s) => s.dispose());
+      labels.dispose();
       b.dispose();
     },
   };

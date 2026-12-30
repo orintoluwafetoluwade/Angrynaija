@@ -1,3 +1,4 @@
+import { frameStrength, barriers, contactGate, ballRadius } from "./barriers";
 import type { Look } from "./crew";
 import {
   World,
@@ -21,6 +22,14 @@ export function trajectory(aim: Aim, t: number) {
   return new Vec3(-5 + t * v.x, 1.1 + t * v.y - 5 * t * (t + dt), 0);
 }
 export function game(level: Level, hero = 0, custom?: Look) {
+  const gates = barriers(level.id);
+  let gateEvent: {
+    index: number;
+    x: number;
+    y: number;
+    points: number;
+  } | null = null;
+  let gateScore = 0;
   const world = new World({ gravity: new Vec3(0, -10, 0), allowSleep: false });
   world.defaultContactMaterial.friction = 0.55;
   world.defaultContactMaterial.restitution = 0.08;
@@ -29,7 +38,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
   world.addBody(floor);
   const ball = new Body({
     mass: 2.1,
-    shape: new Sphere(0.29),
+    shape: new Sphere(ballRadius),
     linearDamping: 0,
   });
   let booster = 0,
@@ -47,11 +56,11 @@ export function game(level: Level, hero = 0, custom?: Look) {
     let col = i,
       row = 0;
     while (col >= level.layout[row]) col -= level.layout[row++];
-    const x = 3.25 + (col - (level.layout[row] - 1) / 2) * 1.14,
-      y = 0.46 + (level.layout.length - row - 1) * 0.925;
+    const x = 3.25 + (col - (level.layout[row] - 1) / 2) * 1.29,
+      y = 0.535 + (level.layout.length - row - 1) * 1.074;
     const body = new Body({
       mass: { cardboard: 0.65, plastic: 1, concrete: 7 }[target.material],
-      shape: new Box(new Vec3(0.56, 0.46, 0.53)),
+      shape: new Box(new Vec3(0.64, 0.535, 0.58)),
       position: new Vec3(x, y, 0),
     });
     body.linearFactor.set(1, 1, 0);
@@ -64,6 +73,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
       y,
       broken: false,
       hit: 0,
+      frame: frameStrength(level.id, i, level.targets.length),
       hp: tiers[target.material].hp,
       damaged: false,
       direct: false,
@@ -103,7 +113,25 @@ export function game(level: Level, hero = 0, custom?: Look) {
   }
   function step() {
     if (!flying) return [];
+    gateEvent = null;
     world.step(dt);
+    if (!released) {
+      const { x, y } = ball.position;
+      const index = gates.findIndex((g) => contactGate(g, x, y));
+      if (index >= 0) {
+        const gate = gates[index];
+        const strong = booster !== 0;
+        gate.hp = Math.max(0, gate.hp - (strong ? 2 : 1));
+        const points = gate.hp ? 0 : 150;
+        gateScore += points;
+        gateEvent = { index, x, y, points };
+        // Only a purchased power shot can continue past the gate.
+        if (!strong) {
+          world.removeBody(ball);
+          released = true;
+        }
+      }
+    }
     time += dt;
     const destroyed = blocks.filter((b) => {
       if (b.broken) return false;
@@ -124,7 +152,23 @@ export function game(level: Level, hero = 0, custom?: Look) {
           : blast || iron || fallen || b.hit > 3.3
             ? 2
             : 1;
-        b.hp = Math.max(0, b.hp - damage);
+        // A frame takes the blow before the box. Removing its physical shell
+        // lets the remaining stack settle on the smaller exposed core.
+        const protectedHit = b.frame > 0;
+        if (protectedHit) {
+          b.frame = Math.max(0, b.frame - (blast || iron ? 2 : 1));
+          if (!b.frame) {
+            const body = b.body;
+            body.removeShape(body.shapes[0]);
+            body.addShape(new Box(new Vec3(0.56, 0.46, 0.53)));
+            body.aabbNeedsUpdate = true;
+          }
+        }
+        if (
+          !b.frame &&
+          (!protectedHit || iron || blast || (fallen && !b.direct))
+        )
+          b.hp = Math.max(0, b.hp - damage);
         b.damaged = true;
       }
       b.hit = 0;
@@ -181,6 +225,13 @@ export function game(level: Level, hero = 0, custom?: Look) {
     return destroyed;
   }
   return {
+    gates,
+    get gateEvent() {
+      return gateEvent;
+    },
+    get gateScore() {
+      return gateScore;
+    },
     get released() {
       return released;
     },
@@ -197,7 +248,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
       return time;
     },
     boost(i: number) {
-      if (flying || (i !== 0 && booster !== 0) || blocks.every(b => b.broken))
+      if (flying || (i !== 0 && booster !== 0) || blocks.every((b) => b.broken))
         return false;
       // At zero, a special shot includes its ball. Count it as purchased
       // so it never earns an unused-ball reward.

@@ -229,9 +229,9 @@ export function district(p: Pen, id: number) {
       );
   }
 }
-export function weather(p: Pen, id: number, time: number) {
+export function weather(p: Pen, id: number, time: number, q: number) {
   if (id === 2 || id === 8)
-    for (let j = 0; j < 178; j++) {
+    for (let j = 0; j < (q ? 124 : 52); j++) {
       const y = 6 - ((j * 1.371 + time * 8) % 6);
       p(
         0xcdeaff,

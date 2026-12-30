@@ -1,3 +1,5 @@
+import { daylight } from "./surfaces";
+import { drawLength } from "./aiming";
 import * as T from "three";
 import { street, actors } from "./art";
 import type { Level } from "../data/levels";
@@ -18,13 +20,19 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     canvas: canvas as HTMLCanvasElement,
   });
   const scene = new T.Scene(),
-    cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 80);
-  scene.add(new T.HemisphereLight(0xfffaff, 0xffc99e, 1.72));
+    cam = new T.PerspectiveCamera(20, width / height, 0.12, 90);
+  engine.outputColorSpace = T.SRGBColorSpace;
+  engine.toneMapping = T.ACESFilmicToneMapping;
+  engine.toneMappingExposure = 1.04;
+  scene.add(new T.HemisphereLight(0xe3f2ff, 0xffbd92, 0.62));
   const rain = [2, 8].includes(level.id),
     hot = level.id === 7;
+  const removeLight = daylight(scene, rain);
+  const grip = { x: 0, y: 0, pixels: 0 },
+    projected = new T.Vector3();
   const sun = new T.DirectionalLight(
-    rain ? 0x99beff : hot ? 0xffcd68 : 0xffedcf,
-    rain ? 0.94 : hot ? 3.2 : 2.06,
+    rain ? 0x99beff : hot ? 0xffcd68 : 0xffdfab,
+    rain ? 1.18 : hot ? 3.7 : 3.12,
   );
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, {
@@ -36,18 +44,22 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.035;
   engine.shadowMap.type = T.PCFSoftShadowMap;
-  sun.position.set(-5, 9, 4);
+  sun.position.set(-8, 6.2, 4.7);
   scene.add(sun);
   const moving = actors(scene, g);
   let background: ReturnType<typeof street> | undefined,
     last = -1,
-    yaw = -0.55,
+    yaw = -0.105,
     pitch = 0.19,
     scale = 1,
     panX = 0,
     panY = 0,
     clock = 0,
     shake = 0;
+  // Hold the first impact pose for two display frames at 60 Hz.
+  // The game continues stepping and processing input independently.
+  let hold = 0,
+    impact = false;
   function draw(
     aim: Aim,
     angle: number,
@@ -58,16 +70,29 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     tilt = 0.19,
     x = 0,
     yOffset = 0,
+    viewHeight = 0,
   ) {
     if (last !== q) {
-      engine.shadowMap.enabled = sun.castShadow = q === 2;
+      engine.shadowMap.enabled = sun.castShadow = q > 0;
+      const size = q === 2 ? 1024 : 512;
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+        sun.shadow.mapSize.set(size, size);
+      }
       background?.dispose();
       background = street(scene, level, q);
       last = q;
+      hold = 0;
     }
     clock += delta;
-    background?.move(clock);
-    moving.frame(aim, clock, delta, q);
+    background?.move(clock, panX, yaw);
+    hold -= delta;
+    if (impact || hold <= 0) {
+      moving.frame(aim, clock, delta, q, panX);
+      hold = impact ? 0.045 : 0;
+      impact = false;
+    }
     yaw += ((victory ? 0.46 : angle) - yaw) * (1 - Math.exp(-6 * delta));
     const ease = 1 - Math.exp(-12 * delta);
     pitch += ((victory ? 0.32 : tilt) - pitch) * ease;
@@ -83,15 +108,20 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
       (g.flying ? g.ball.position.y : 1.1 + velocity(aim).y ** 2 / 20) - 4.55,
     );
     const ratio = width / height;
-    const half = Math.max(3.4, 7.1 / ratio) / scale + rise * 0.55;
-    cam.top = half;
-    cam.bottom = -half;
-    cam.left = -half * ratio;
-    cam.right = half * ratio;
+    // Fit both ends of the shot and leave a band above the tallest gate for the HUD.
+    const hud = Math.min(0.26, 54 / (viewHeight || 325));
+    const top = Math.max(
+      ...g.gates.map((gate) => gate.height + 0.29),
+      level.layout.length * 1.074,
+    );
+    const half =
+      Math.max(7.36 / ratio, top / (2 * (0.865 - hud)), 2.61) / scale +
+      rise * 0.56;
+    cam.fov = T.MathUtils.radToDeg(2 * Math.atan(half / 18));
     cam.updateProjectionMatrix();
     shake *= Math.exp(-11 * delta);
     const y =
-      2.28 -
+      Math.max(2.03, (half - rise * 0.56) * scale * 0.767) -
       (victory && level.id === 10 ? 0.88 * (scale - 1) : 0) +
       panY +
       rise * 0.5 +
@@ -104,18 +134,40 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     );
     cam.lookAt(focus, y, 0);
     engine.render(scene, cam);
+    const a = (aim.angle * Math.PI) / 180,
+      d = drawLength(aim.power);
+    projected.set(-5 - d * Math.cos(a), 1.1 - d * Math.sin(a), 0).project(cam);
+    grip.x = 0.5 + projected.x * 0.5;
+    grip.y = 0.5 - projected.y * 0.5;
+    grip.pixels =
+      0.5 *
+      Math.abs(
+        projected
+          .set(-5 - d * Math.cos(a), 2.1 - d * Math.sin(a), 0)
+          .project(cam).y -
+          (1 - 2 * grip.y),
+      );
   }
   return {
     draw,
+    grip,
+    smash(event: NonNullable<Game["gateEvent"]>, q: number) {
+      impact = true;
+      moving.smash(event, q);
+      shake = event.points ? 0.19 : 0.12;
+    },
     resist(block: Game["blocks"][number]) {
+      impact = true;
       moving.resist(block);
       shake = 0.095;
     },
     burst(block: Game["blocks"][number], q: number) {
+      impact = true;
       moving.burst(block, q);
       shake = 0.16;
     },
     dispose() {
+      removeLight();
       moving.dispose();
       background?.dispose();
       sun.shadow.dispose();

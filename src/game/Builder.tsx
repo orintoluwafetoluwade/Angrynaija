@@ -1,8 +1,8 @@
+import { Mark, Tap } from "../ui";
 import React, { useEffect, useState, useRef } from "react";
 import {
   View,
   Text,
-  Pressable,
   TextInput,
   StyleSheet,
   useWindowDimensions,
@@ -95,7 +95,7 @@ export default function Builder({
       <View style={s.row}>
         <Text style={[letter(16), { width: 48 }]}>{title}</Text>
         {values.map((v, i) => (
-          <Pressable
+          <Tap
             key={v}
             onPress={() => set({ ...look, [key]: i })}
             style={[
@@ -104,7 +104,7 @@ export default function Builder({
             ]}
           >
             <Text style={letter(15)}>{v}</Text>
-          </Pressable>
+          </Tap>
         ))}
       </View>
     );
@@ -114,21 +114,21 @@ export default function Builder({
       <View style={s.row}>
         <Text style={[letter(16), { width: 48 }]}>{title}</Text>
         {options.map((v) => (
-          <Pressable
+          <Tap
             accessibilityLabel={title + " " + v}
             key={v}
             onPress={() => set({ ...look, [key]: v })}
             style={{
               backgroundColor: v,
               borderRadius: 30,
-              width: 34,
-              height: 34,
+              width: 48,
+              height: 48,
               borderWidth: look[key] === v ? 4 : 1,
               borderColor: ink,
             }}
           >
-            {look[key] === v && <Text style={letter(18, "white")}>✓</Text>}
-          </Pressable>
+            {look[key] === v && <Mark name="check" color="white" />}
+          </Tap>
         ))}
       </View>
     );
@@ -142,7 +142,7 @@ export default function Builder({
         padding: 10,
       }}
     >
-      <View style={[s.row, { gap: 16 }]}>
+      <View style={[s.row, { gap: 12, flexWrap: "wrap" }]}>
         <View style={{ alignItems: "center", gap: 5 }}>
           <Text style={letter(25)}>My shooter</Text>
           <Avatar look={look} size={Math.min(width * 0.34, height * 0.57)} />
@@ -208,6 +208,10 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   choice: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 2,
     borderRadius: 25,
     borderColor: ink,
