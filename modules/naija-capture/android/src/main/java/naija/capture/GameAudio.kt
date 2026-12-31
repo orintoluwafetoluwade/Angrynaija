@@ -25,7 +25,7 @@ class GameAudio(session: MediaProjection, dir: File) {
       val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
       try {
         codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC,rate,2).apply {
-          setInteger(MediaFormat.KEY_AAC_PROFILE,MediaCodecInfo.CodecProfileLevel.AACObject)
+          setInteger(MediaFormat.KEY_AAC_PROFILE,MediaCodecInfo.CodecProfileLevel.AACObjectLC)
           setInteger(MediaFormat.KEY_BIT_RATE,128000)
         },null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
