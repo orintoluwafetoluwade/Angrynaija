@@ -1,20 +1,20 @@
 export const crew = [
   {
-    name: "Kola",
+    name: "Peter",
     kind: "The powerhouse",
     skin: "#874124",
     shirt: "#fa5149",
     card: "#ffe284",
   },
   {
-    name: "Zizi",
+    name: "Bola",
     kind: "The sprinter",
     skin: "#b96136",
     shirt: "#ed4386",
     card: "#ffc0db",
   },
   {
-    name: "Bayo",
+    name: "Abubakar",
     kind: "The ace",
     skin: "#71391f",
     shirt: "#008daa",
@@ -31,6 +31,12 @@ export const items = [
   },
 ];
 export type Look = {
+  face?: number;
+  accessory?: number;
+  hair?: string;
+  shorts?: string;
+  shoes?: string;
+  trim?: string;
   style: number;
   build: number;
   skin: string;

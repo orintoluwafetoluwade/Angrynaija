@@ -96,15 +96,17 @@ export function targetNames(scene: T.Scene, names: string[]) {
   const { tex, mat } = lettering(names);
   const geo = new T.BufferGeometry(),
     n = names.length;
-  const positions = new T.BufferAttribute(new Float32Array(n * 12), 3).setUsage(
+  const positions = new T.BufferAttribute(new Float32Array(n * 24), 3).setUsage(
     T.DynamicDrawUsage,
   );
-  const uv = new T.BufferAttribute(new Float32Array(n * 8), 2);
+  const uv = new T.BufferAttribute(new Float32Array(n * 16), 2);
   const indices: number[] = [];
   for (let i = 0; i < n; i++) {
-    const v = i * 4;
-    indices.push(v, v + 1, v + 2, v + 2, v + 1, v + 3);
-    for (let j = 0; j < 4; j++) uv.setXY(v + j, j % 2, (i + (j >> 1)) / n);
+    for (let face = 0; face < 2; face++) {
+      const v = i * 8 + face * 4;
+      indices.push(v, v + 1, v + 2, v + 2, v + 1, v + 3);
+      for (let j = 0; j < 4; j++) uv.setXY(v + j, j % 2, (i + (j >> 1)) / n);
+    }
   }
   geo.setIndex(indices);
   geo.setAttribute("position", positions);
@@ -115,16 +117,17 @@ export function targetNames(scene: T.Scene, names: string[]) {
   const pt = new T.Vector3();
   return {
     set(i: number, m?: T.Matrix4) {
-      for (let j = 0; j < 4; j++) {
-        pt.set(0, 0, 0);
-        if (m)
-          pt.set(
-            j % 2 ? 0.53 : -0.53,
-            0.028 + (j > 1 ? 0.295 : -0.295),
-            0.553,
-          ).applyMatrix4(m);
-        positions.setXYZ(i * 4 + j, pt.x, pt.y, pt.z);
-      }
+      for (let face = 0; face < 2; face++)
+        for (let j = 0; j < 4; j++) {
+          pt.set(0, 0, 0);
+          if (m)
+            pt.set(
+              (j % 2 ? 0.53 : -0.53) * (face ? -1 : 1),
+              0.028 + (j > 1 ? 0.295 : -0.295),
+              face ? -0.553 : 0.553,
+            ).applyMatrix4(m);
+          positions.setXYZ(i * 8 + face * 4 + j, pt.x, pt.y, pt.z);
+        }
       positions.needsUpdate = true;
     },
     dispose() {

@@ -15,7 +15,7 @@ export const episodes = [
   {
     title: "The school run",
     speaker: 2,
-    line: "Half of Lagos rides a yellow bus, Kola! That girl dances with the school troupe. Clear the yard so we can ask her.",
+    line: "Half of Lagos rides a yellow bus, Peter! That girl dances with the school troupe. Clear the yard so we can ask her.",
     clue: "She gave it to a nurse carrying a box of bandages.",
   },
   {

@@ -1,7 +1,7 @@
 import * as T from "three";
 
 // Shared feathered contact patches, including on devices without a shadow map.
-export function contacts(scene: T.Scene) {
+export function contacts(scene: T.Scene, capacity = 64) {
   const size = 32,
     pixels = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
@@ -23,7 +23,7 @@ export function contacts(scene: T.Scene) {
     toneMapped: false,
   });
   const geo = new T.PlaneGeometry().rotateX(-Math.PI / 2);
-  const mesh = new T.InstancedMesh(geo, mat, 64);
+  const mesh = new T.InstancedMesh(geo, mat, capacity);
   mesh.frustumCulled = false;
   mesh.count = 0;
   scene.add(mesh);
@@ -33,9 +33,30 @@ export function contacts(scene: T.Scene) {
       mat.opacity = q ? 0.72 : 0.94;
       mesh.count = 0;
     },
-    at(x: number, z: number, w: number, d: number, y = 0.008) {
-      if (mesh.count >= 64) return;
-      matrix.makeScale(w, 1, d).setPosition(x, y, z);
+    at(x: number, z: number, w: number, d: number, y = 0.008, yaw = 0) {
+      if (mesh.count >= capacity) return;
+      if (yaw) {
+        const c = Math.cos(yaw),
+          s = Math.sin(yaw);
+        matrix.set(
+          c * w,
+          0,
+          s * d,
+          x,
+          0,
+          1,
+          0,
+          y,
+          -s * w,
+          0,
+          c * d,
+          z,
+          0,
+          0,
+          0,
+          1,
+        );
+      } else matrix.makeScale(w, 1, d).setPosition(x, y, z);
       mesh.setMatrixAt(mesh.count++, matrix);
     },
     flush() {
@@ -81,7 +102,22 @@ export function streetLights(
   shadow.intensity = rain ? 0.52 : 0.86;
   shadow.bias = -0.00018;
   engine.shadowMap.type = T.PCFSoftShadowMap;
+  const right = new T.Vector3(3.45, 0, 7.5).normalize();
+  const direction = new T.Vector3(-7.5, 14, 3.45).normalize();
+  const up = new T.Vector3().crossVectors(direction, right);
+  const axes = [right, up];
   return {
+    // Quantize the moving focus in the light camera basis, keeping the same
+    // texels over stationary scenery as the runners travel down the street.
+    follow(x: number, z: number) {
+      const step = 22 / shadow.mapSize.x;
+      const at = sun.target.position.set(x, 0, z);
+      for (const axis of axes) {
+        const v = at.dot(axis);
+        at.addScaledVector(axis, Math.round(v / step) * step - v);
+      }
+      sun.position.set(-7.5, 14, 3.45).add(at);
+    },
     quality(q: number) {
       engine.shadowMap.enabled = sun.castShadow = q > 0;
       const size = q === 2 ? 1024 : 512;

@@ -1,4 +1,5 @@
 import { frameStrength, barriers, contactGate, ballRadius } from "./barriers";
+import { standard } from "./festival";
 import type { Look } from "./crew";
 import {
   World,
@@ -17,11 +18,12 @@ export function velocity({ angle, power }: Aim) {
     s = power * 0.145;
   return new Vec3(s * Math.cos(a), s * Math.sin(a), 0);
 }
-export function trajectory(aim: Aim, t: number) {
+export function trajectory(aim: Aim, t: number, origin = -5) {
   const v = velocity(aim);
-  return new Vec3(-5 + t * v.x, 1.1 + t * v.y - 5 * t * (t + dt), 0);
+  return new Vec3(origin + t * v.x, 1.1 + t * v.y - 5 * t * (t + dt), 0);
 }
 export function game(level: Level, hero = 0, custom?: Look) {
+  const sling = { x: -5, design: standard };
   const gates = barriers(level.id);
   let gateEvent: {
     index: number;
@@ -97,6 +99,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
   function shoot(aim: Aim) {
     if (flying || !shots) return;
     shots--;
+    if (level.blast && booster === 0) booster = 2;
     settled = 0;
     released = false;
     for (const b of blocks) b.damaged = false;
@@ -104,9 +107,13 @@ export function game(level: Level, hero = 0, custom?: Look) {
     ball.updateMassProperties();
     time = 0;
     flying = true;
-    ball.position.copy(trajectory(aim, 0));
+    ball.position.copy(trajectory(aim, 0, sling.x));
     ball.velocity.copy(velocity(aim));
-    ball.angularVelocity.setZero();
+    ball.angularVelocity.set(
+      0,
+      0,
+      level.seconds || level.blast ? -ball.velocity.x * 0.32 : 0,
+    );
     ball.wakeUp();
     ball.aabbNeedsUpdate = true;
     world.addBody(ball);
@@ -225,6 +232,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
     return destroyed;
   }
   return {
+    sling,
     gates,
     get gateEvent() {
       return gateEvent;

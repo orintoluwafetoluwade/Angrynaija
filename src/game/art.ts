@@ -131,7 +131,7 @@ export function batch(scene: T.Scene, n: number, quality = 2, dynamic = false) {
   };
 }
 export function street(scene: T.Scene, l: Level, q: number) {
-  const b = batch(scene, 1600, q),
+  const b = batch(scene, 2300, q),
     p = b.draw;
   const accent = [
     0xf55e35, 0x00a7b2, 0xeeb530, 0xef6677, 0x198676, 0x655595, 0xf18126,
@@ -152,11 +152,11 @@ export function street(scene: T.Scene, l: Level, q: number) {
     ][l.id - 1],
   );
   const clearDistrict = neighbourhood(scene, p, l.id, q, scene.background);
-  p(0xb2774c, 0, -0.66, 16.5, 120, 1, 67);
-  p(0x484439, 0, -0.094, 0, 70, 0.18, 2.6);
+  p(0xb2774c, 0, -0.66, 16.5, 300, 1, 300);
+  p(0x484439, 0, -0.094, 0, 260, 0.18, 2.6);
 
   p(0x776944, 0, -0.1, -11, 70, 0.2, 12);
-  for (let i = -18; i <= 18; i++) {
+  for (let i = -44; i <= 44; i++) {
     p(cream, i * 2, 0.036, -3, 1, 0.02, 0.1);
     p(i % 2 ? ink : gold, i, 0, -1.35, 1, 0.16, 0.18);
     p(i % 2 ? 0x948777 : 0x706557, i, -0.13, 1.31, 0.98, 0.25, 0.18);
@@ -178,6 +178,27 @@ export function street(scene: T.Scene, l: Level, q: number) {
             0.07,
           );
     }
+  }
+  // Continue the opposite side of the road when the camera orbits behind the blocks.
+  for (let i = -13; i <= 13; i++) {
+    const x = i * 4.2,
+      h = 3.3 + Math.cos(72 * i) * 1.1;
+    p(i % 2 ? 0xbe845e : 0xabbfaf, x, h * 0.5, 23, 4, h, 4);
+    p(0x464e60, x, h, 23, 4.2, 0.22, 4.35);
+    for (const k of [-1, 0, 1])
+      p(0x2c4860, x + k, h * 0.62, 20.95, 0.68, 0.5, 0.1);
+    p(0x667b91, x * 1.7, 3, 38, 6, 7 + h, 4);
+    // Kiosks across the square frame the reverse orbit.
+    const tint = [0x118575, 0xb54c32, 0x557398][Math.abs(i) % 3];
+    p(0xe4b17c, x, h * 0.38, 12, 4, h * 0.76, 3);
+    p(tint, x, h * 0.76, 12, 4.2, 0.19, 3.6);
+    p(0x24344b, x, 0.68, 10.44, 1.2, 1.36, 0.1);
+    for (const sign of [-1, 1])
+      p(0x547385, x + 1.24, 0.85, 10.42, 0.74, 0.66, 0.13);
+    p(tint, x, 1.48, 10.2, 3.72, 0.15, 1.14);
+    p(0xb3a58a, x, -0.015, 8.8, 4.19, 0.09, 3.24);
+    p(0x424343, x, -0.04, 5.2, 4.21, 0.09, 3.24);
+    p(cream, x, 0.015, 5.2, 1.7, 0.018, 0.08);
   }
   district(p, l.id);
   if (l.id === 1)
@@ -377,7 +398,7 @@ export function street(scene: T.Scene, l: Level, q: number) {
     ...b,
     move(time: number, pan = 0, yaw = 0) {
       clearDistrict.move(time, pan, yaw);
-      van.position.x = 16 - ((time * 2.45 + 12) % 32);
+      van.position.x = 64 - ((time * 2.45 + 60) % 128);
     },
     dispose() {
       scene.background = null;
@@ -454,7 +475,7 @@ export function actors(scene: T.Scene, g: Game) {
     z: number,
     radius: number,
     t: number,
-    c: number,
+    c: T.ColorRepresentation,
   ) => {
     for (let j = 0; j < 16; j++) {
       const angle = (j * Math.PI) / 8 + t * 0.62,
@@ -682,7 +703,7 @@ export function actors(scene: T.Scene, g: Game) {
   const wheelFrame = new T.Object3D();
   function life(time: number, delta: number, q: number, panOffset: number) {
     if (![2, 5, 8, 9].includes(g.level.id)) {
-      wheelFrame.position.set(16 - ((time * 2.45 + 12) % 32), 0, -4);
+      wheelFrame.position.set(64 - ((time * 2.45 + 60) % 128), 0, -4);
       wheelFrame.rotation.y = -0.16;
       wheelFrame.updateMatrix();
       for (const side of [-1, 1])
@@ -718,12 +739,12 @@ export function actors(scene: T.Scene, g: Game) {
         }
         w.phase += delta * w.speed * 7;
         w.x += delta * w.speed * w.dir;
-        if (Math.abs(w.x) > 14) w.x = -Math.sign(w.x) * 13.99;
+        if (Math.abs(w.x) > 14) w.dir = -Math.sign(w.x);
         const x = w.x,
           z = -5.36 - (i % 3) * 0.32,
           a = w.speed ? Math.sin(w.phase) * (w.speed > 2 ? 0.78 : 0.43) : 0,
           y = 0.64 + 0.085 * Math.abs(a);
-        if (Math.abs(x - panOffset) > (q ? 12 : 9)) continue;
+
         shade.at(x, z, 0.96, 0.65);
         const fabric = [0xff398a, 0x2c76f5, 0xffa420, 0x00c997, 0xf44126][
             i % 5
@@ -798,12 +819,18 @@ export function actors(scene: T.Scene, g: Game) {
       }
     // Two lanes. The taxi follows the van, bikes travel in the opposite direction.
     if (g.level.id === 5) return;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 12; i++) {
       const bike = i % 2 === 1,
         x = bike
-          ? ((i * 8 + time * 4.1) % 32) - 16
-          : 16 - ((time * 2.45 + 4 + (i === 2 ? 16 : 0)) % 32),
+          ? ((i * 8 + 48 + Math.floor(i / 4) * 10 + time * 4.1) % 128) - 64
+          : 64 -
+            ((time * 2.45 +
+              52 +
+              (i % 4 === 2 ? 16 : 0) +
+              Math.floor(i / 4) * 42) %
+              128),
         z = bike ? -2.18 : -3.95;
+      if (Math.abs(x) > 58) continue;
       shade.at(
         x,
         z,
@@ -905,12 +932,12 @@ export function actors(scene: T.Scene, g: Game) {
     p(c, 0, 0, 0, width, length, width, 0, 2, joint.matrix);
   }
   function shooter(time: number, aim: Aim, draw: number) {
-    const heroX = -6.06;
-    const gripX = -5 + draw * Math.cos((aim.angle * Math.PI) / 180);
+    const heroX = g.sling.x - 1.06;
+    const gripX = g.sling.x + draw * Math.cos((aim.angle * Math.PI) / 180);
     const gripY = 1.1 + draw * Math.sin((aim.angle * Math.PI) / 180);
     for (const side of [-1, 1])
       shade.at(heroX + side * 0.264 + 0.05, side * 0.075, 0.76, 0.46);
-    shade.at(-5, 0, 1.4, 1.18);
+    shade.at(g.sling.x, 0, 1.4, 1.18);
     const cleared = g.blocks.every((v) => v.broken);
     person(
       p,
@@ -926,13 +953,13 @@ export function actors(scene: T.Scene, g: Game) {
       cleared ? "cheer" : !g.shots && !g.flying ? "miss" : "ready",
     );
     // The fork straddles the firing plane. Both bands meet at the leather pocket.
-    p(ink, -5, 0.055, 0, 0.86, 0.11, 0.78, 0, 2);
-    p(gold, -5, 0.14, 0, 0.65, 0.12, 0.62, 0, 2);
-    p(0x783519, -5, 0.41, 0, 0.26, 0.62, 0.26, 0, 2);
+    p(ink, g.sling.x, 0.055, 0, 0.86, 0.11, 0.78, 0, 2);
+    p(gold, g.sling.x, 0.14, 0, 0.65, 0.12, 0.62, 0, 2);
+    p(0x783519, g.sling.x, 0.41, 0, 0.26, 0.62, 0.26, 0, 2);
     for (let i = 0; i < 3; i++)
       p(
         i === 1 ? cream : teal,
-        -5,
+        g.sling.x,
         0.28 + i * 0.08,
         0,
         0.29,
@@ -942,9 +969,9 @@ export function actors(scene: T.Scene, g: Game) {
         2,
       );
     for (const side of [-1, 1]) {
-      const x = -5 + side * 0.18,
+      const x = g.sling.x + side * 0.18,
         z = side * 0.51;
-      rod(0xaa5320, -5, 0.56, 0, x, 1.02, z, 0.19);
+      rod(0xaa5320, g.sling.x, 0.56, 0, x, 1.02, z, 0.19);
       rod(0xc26621, x, 0.96, z, x, 1.24, z, 0.18);
       p(ink, x, 1.12, z, 0.215, 0.19, 0.215, 0, 2);
       p(gold, x, 1.12, z, 0.228, 0.09, 0.228, 0, 2);
@@ -954,7 +981,7 @@ export function actors(scene: T.Scene, g: Game) {
     }
     p(0x522238, gripX - 0.18, gripY, 0, 0.14, 0.31, 0.35, 0, 1);
     if (g.flying && g.time < 0.2)
-      halo(-5, 1.1, 0.58, 0.25 + g.time * 2, g.time * 5, gold);
+      halo(g.sling.x, 1.1, 0.58, 0.25 + g.time * 2, g.time * 5, gold);
   }
   let partyTime = 0;
   function frame(
@@ -968,7 +995,7 @@ export function actors(scene: T.Scene, g: Game) {
     shade.reset(q);
     powder.reset();
     if (![2, 5, 8, 9].includes(g.level.id))
-      shade.at(16 - ((time * 2.45 + 12) % 32), -4, 5.3, 2.1, 0.003);
+      shade.at(64 - ((time * 2.45 + 60) % 128), -4, 5.3, 2.1, 0.003);
     if (g.flying && !g.released && !q)
       shade.at(g.ball.position.x, 0, 0.72, 0.54);
     life(time, delta, q, pan);
@@ -1071,6 +1098,7 @@ export function actors(scene: T.Scene, g: Game) {
       const m = root.matrix,
         tier = tiers[target.material];
       labels.set(i, m);
+      p(0x131a19, 0, 0.024, -0.53, 1.064, 0.622, 0.028, 0, 3, m);
       if (y < 0.92) shade.at(x, z, 2.04, 1.88);
       p(
         shock < 0.21 ? 0xffedaa : tier.color,
@@ -1203,7 +1231,7 @@ export function actors(scene: T.Scene, g: Game) {
     reload = Math.min(1, reload + delta / 0.64);
     if (!party && (g.flying ? !g.released : g.shots > 0)) {
       const t = g.flying ? 1 : reload;
-      const pos = g.flying ? g.ball.position : trajectory(aim, 0);
+      const pos = g.flying ? g.ball.position : trajectory(aim, 0, g.sling.x);
       const offset = g.flying
         ? Math.min(0, -stretch * (1 - Math.min(1, g.time / 0.05)))
         : pull;
@@ -1211,7 +1239,8 @@ export function actors(scene: T.Scene, g: Game) {
         y = pos.y + offset * Math.sin(angle) + Math.sin(t * Math.PI) * 0.33;
       const d =
         2 * ballRadius * (1 + Math.sin(t * 3 * Math.PI) * (1 - t) * 0.49);
-      const c = energy[g.booster];
+      const skin = g.sling.design;
+      const c = g.booster ? energy[g.booster] : skin.color;
       if (t < 1) halo(x, y, 0.22, 0.37 + 0.42 * t, t, c);
       if (g.flying) {
         const last = tail[0];
@@ -1250,18 +1279,55 @@ export function actors(scene: T.Scene, g: Game) {
                 );
           });
       }
-      p(g.booster === 1 ? 0x303957 : c, x, y, 0, d, d, d, 0, 1);
-      p(
-        g.booster === 1 ? 0xafc8ef : g.booster === 2 ? gold : cream,
-        x,
-        y,
-        0,
-        d * 1.02,
-        d * 0.31,
-        d * 1.02,
-        (1 - t) * 6.28,
-        2,
-      );
+      if (!g.booster) {
+        const spin = g.flying ? -g.time * 7 : time * 0.5;
+        const tall = skin.shape === 1 ? 0.79 : 1;
+        const geo = skin.shape === 2 ? 0 : 1;
+        const width = d * (geo ? 1 : 0.8);
+        p(skin.color, x, y, 0, width, width * tall, width, spin, geo);
+        if (skin.pattern !== 2)
+          for (const off of skin.pattern === 1 ? [-0.19, 0.19] : [0]) {
+            p(
+              skin.trim,
+              x - Math.sin(spin) * off * d,
+              y + Math.cos(spin) * off * d,
+              0,
+              width * 1.02,
+              width * (skin.pattern === 1 ? 0.12 : 0.25),
+              width * 1.02,
+              spin,
+              geo ? 2 : 0,
+            );
+          }
+        if (skin.pattern >= 2)
+          for (let k = 0; k < 6; k++) {
+            const a = spin + (k * Math.PI) / 3;
+            p(
+              skin.trim,
+              x + width * 0.32 * Math.cos(a),
+              y + width * 0.32 * tall * Math.sin(a),
+              width * 0.36,
+              width * 0.17,
+              width * 0.17,
+              width * 0.17,
+              0,
+              1,
+            );
+          }
+      } else {
+        p(g.booster === 1 ? 0x303957 : c, x, y, 0, d, d, d, 0, 1);
+        p(
+          g.booster === 1 ? 0xafc8ef : g.booster === 2 ? gold : cream,
+          x,
+          y,
+          0,
+          d * 1.02,
+          d * 0.31,
+          d * 1.02,
+          (1 - t) * 6.28,
+          2,
+        );
+      }
       if (g.booster) {
         for (let j = 0; j < 8; j++) {
           const a = time * 4 + (j * Math.PI) / 4;
@@ -1294,7 +1360,7 @@ export function actors(scene: T.Scene, g: Game) {
     }
     if (!g.flying && g.shots)
       for (let i = 1; i <= 270; i++) {
-        const v = trajectory(aim, i / 90);
+        const v = trajectory(aim, i / 90, g.sling.x);
         if (v.y < ballRadius || v.x > 7) break;
         const gate = g.gates.find((gate) => contactGate(gate, v.x, v.y));
         if (!gate && i % 4) continue;

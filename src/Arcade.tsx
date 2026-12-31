@@ -130,13 +130,13 @@ export function Express({ width }: { width: number }) {
       />
       <Animated.Image
         accessible={false}
-        source={require("../assets/ui/pad.png")}
+        source={require("../assets/ui/sling.png")}
         style={{
           position: "absolute",
-          width: width * 0.264,
-          height: width * 0.198,
-          left: width * 0.014,
-          bottom: width * 0.034,
+          width: width * 0.32,
+          height: width * 0.32,
+          left: -width * 0.035,
+          bottom: -width * 0.012,
           transform: [
             {
               rotate: bounce.interpolate({
@@ -153,6 +153,16 @@ export function Express({ width }: { width: number }) {
           ],
         }}
       />
+      <Image
+        source={require("../assets/ui/dust.png")}
+        style={{
+          position: "absolute",
+          width: width * 0.27,
+          height: width * 0.27,
+          right: 0,
+          bottom: 0,
+        }}
+      />{" "}
     </View>
   );
 }

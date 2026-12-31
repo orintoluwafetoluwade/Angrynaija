@@ -20,8 +20,13 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     context: gl,
     canvas: canvas as HTMLCanvasElement,
   });
+  // Slide a cutaway across the foreground on rear views. Never clip the playable lane.
+  const backCut = new T.Plane(new T.Vector3(0, 0, 1), 200);
+  const frontCut = new T.Plane(new T.Vector3(0, 0, -1), 200);
+  engine.localClippingEnabled = true;
+  const cuts = [backCut, frontCut];
   const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(20, width / height, 0.12, 90);
+    cam = new T.PerspectiveCamera(20, width / height, 0.12, 155);
   engine.outputColorSpace = T.SRGBColorSpace;
   engine.toneMapping = T.ACESFilmicToneMapping;
   engine.toneMappingExposure = 1.04;
@@ -62,6 +67,18 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
       lighting.quality(q);
       background?.dispose();
       background = street(scene, level, q);
+      scene.traverse((obj) => {
+        if (
+          obj instanceof T.Mesh &&
+          !Array.isArray(obj.material) &&
+          !(
+            obj.geometry instanceof T.PlaneGeometry &&
+            obj.geometry.parameters.width > 50
+          )
+        ) {
+          obj.material.clippingPlanes = cuts;
+        }
+      });
       last = q;
       hold = 0;
     }
@@ -73,7 +90,11 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
       hold = impact ? 0.045 : 0;
       impact = false;
     }
-    yaw += ((victory ? 0.46 : angle) - yaw) * (1 - Math.exp(-6 * delta));
+    yaw +=
+      (victory
+        ? Math.atan2(Math.sin(0.46 - yaw), Math.cos(0.46 - yaw))
+        : angle - yaw) *
+      (1 - Math.exp(-6 * delta));
     const ease = 1 - Math.exp(-12 * delta);
     pitch += ((victory ? 0.32 : tilt) - pitch) * ease;
     scale +=
@@ -82,7 +103,7 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     panX += ((victory ? 0 : x) - panX) * ease;
     panY += ((victory ? 0 : yOffset) - panY) * ease;
     const follow = g.flying ? Math.max(-4, Math.min(4, g.ball.position.x)) : 0;
-    const focus = victory ? 2.8 : follow * 0.1 + panX;
+    const focus = victory ? 2.8 : follow * 0.1 + panX + (g.sling.x + 5) * 0.5;
     const rise = Math.max(
       0,
       (g.flying ? g.ball.position.y : 1.1 + velocity(aim).y ** 2 / 20) - 4.55,
@@ -95,9 +116,17 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
       level.layout.length * 1.074,
     );
     const half =
-      Math.max(7.36 / ratio, top / (2 * (0.865 - hud)), 2.61) / scale +
+      Math.max(
+        (7.36 + (-5 - g.sling.x) * 0.5) / ratio,
+        top / (2 * (0.865 - hud)),
+        2.61,
+      ) /
+        scale +
       rise * 0.56;
     cam.fov = T.MathUtils.radToDeg(2 * Math.atan(half / 18));
+    const side = Math.cos(yaw);
+    backCut.constant = 1.35 + 130 * Math.max(0, side + 0.28) ** 2;
+    frontCut.constant = 6 + 130 * Math.max(0, 0.26 - side) ** 2;
     cam.updateProjectionMatrix();
     shake *= Math.exp(-11 * delta);
     const y =
@@ -116,14 +145,16 @@ export function renderer(gl: WebGLRenderingContext, level: Level, g: Game) {
     engine.render(scene, cam);
     const a = (aim.angle * Math.PI) / 180,
       d = drawLength(aim.power);
-    projected.set(-5 - d * Math.cos(a), 1.1 - d * Math.sin(a), 0).project(cam);
+    projected
+      .set(g.sling.x - d * Math.cos(a), 1.1 - d * Math.sin(a), 0)
+      .project(cam);
     grip.x = 0.5 + projected.x * 0.5;
     grip.y = 0.5 - projected.y * 0.5;
     grip.pixels =
       0.5 *
       Math.abs(
         projected
-          .set(-5 - d * Math.cos(a), 2.1 - d * Math.sin(a), 0)
+          .set(g.sling.x - d * Math.cos(a), 2.1 - d * Math.sin(a), 0)
           .project(cam).y -
           (1 - 2 * grip.y),
       );

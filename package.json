@@ -9,7 +9,8 @@
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
     "test": "tsc test.ts --target es2020 --module commonjs --skipLibCheck --outDir dist/tests && node dist/tests/test.js",
-    "test:visuals": "tsc test-visuals.ts --target es2020 --module commonjs --skipLibCheck --resolveJsonModule --esModuleInterop --outDir dist/visuals && node dist/visuals/test-visuals.js"
+    "test:visuals": "tsc test-visuals.ts --target es2020 --module commonjs --skipLibCheck --resolveJsonModule --esModuleInterop --outDir dist/visuals && node dist/visuals/test-visuals.js",
+    "test:election": "tsc test-election.ts --target es2020 --module commonjs --skipLibCheck --outDir dist/election && node dist/election/test-election.js"
   },
   "dependencies": {
     "@expo-google-fonts/lilita-one": "^0.4.1",

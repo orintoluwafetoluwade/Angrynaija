@@ -2,7 +2,7 @@
   "expo": {
     "name": "Happy Naija",
     "slug": "angry-naija",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "landscape",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -18,9 +18,13 @@
     },
     "android": {
       "package": "com.thresherdevs.angrynaija",
-      "versionCode": 4,
+      "versionCode": 5,
       "edgeToEdgeEnabled": true,
-      "permissions": []
+      "permissions": [],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/ui/foreground.png",
+        "backgroundColor": "#008751"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.thresherdevs.angrynaija",
@@ -34,6 +38,7 @@
         "offlineFirst": true,
         "levels": 10
       }
-    }
+    },
+    "icon": "./assets/ui/icon.png"
   }
 }

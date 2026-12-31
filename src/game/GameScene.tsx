@@ -1,3 +1,5 @@
+import { Record, native } from "./Record";
+import { BallDesign, Options } from "./festival";
 import { pull, Grip } from "./aiming";
 import * as Haptics from "expo-haptics";
 import { locations } from "./locations";
@@ -12,6 +14,7 @@ import { field, ink, pink, mint, lilac, blue, gold, letter } from "../ui";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AppState,
+  ScrollView,
   Image,
   Platform,
   PanResponder,
@@ -25,6 +28,10 @@ import type { Level, TargetBlock } from "../data/levels";
 import { game, dt, Aim } from "./physics";
 import { renderer } from "./renderer";
 type Props = {
+  options: Options;
+  settings: () => void;
+  ball: BallDesign;
+  onTimeout: () => void;
   onPause: () => void;
   hero: number;
   custom?: Custom;
@@ -61,11 +68,21 @@ function BarArt({ top = false }: { top?: boolean }) {
 export default function GameScene(props: Props) {
   const insets = useSafeAreaInsets();
   const viewport = useWindowDimensions();
-  const compact = viewport.width - insets.left - insets.right < 630;
+  const compact = viewport.width - insets.left - insets.right < 660;
   const short = viewport.height - insets.top - insets.bottom < 380;
+  useEffect(() => {
+    native?.preferRate(props.options.fps);
+    return () => {
+      native?.preferRate(0);
+    };
+  }, [props.options.fps]);
   const latest = useRef(props);
   latest.current = props;
   const [g] = useState(() => game(props.level, props.hero, props.custom?.look));
+  g.sling.design = props.ball;
+  const [distance, move] = useState(0),
+    [seconds, count] = useState(props.level.seconds ?? 0),
+    [fps, measure] = useState(0);
   const [shop, show] = useState<number | null>(null);
   const [outOfBalls, setOutOfBalls] = useState(false);
   const traffic = useAudioPlayer(require("../../assets/audio/traffic.wav"));
@@ -124,8 +141,8 @@ export default function GameScene(props: Props) {
   const [aim, display] = useState(initial),
     [busy, setBusy] = useState(false),
     [message, say] = useState("Pull left and down to shoot");
-  const [quality, setQuality] = useState(1),
-    [mode, setMode] = useState("Aim"),
+  const quality = props.options.quality;
+  const [mode, setMode] = useState("Aim"),
     [scale, zoomLabel] = useState(100),
     [error, setError] = useState(false);
   const [manual, setManual] = useState(false);
@@ -152,7 +169,7 @@ export default function GameScene(props: Props) {
     mounted: true, // Web GLView can start in a child ref before our layout effect.
     generation: 0,
     active: true,
-    q: 1,
+    q: quality,
     angle: -0.105,
     pinch: 0,
     scale: 1,
@@ -164,9 +181,10 @@ export default function GameScene(props: Props) {
     gateHit: false,
   }));
   const surface = useRef<View>(null);
+  s.q = quality;
   s.locked = outOfBalls || shop !== null || props.paused;
   function zoom(n: number) {
-    s.zoom = clamp(n, 0.7, 2.6);
+    s.zoom = clamp(n, 0.5, 2.6);
     zoomLabel(Math.round(s.zoom * 100));
   }
   function resetView() {
@@ -272,7 +290,7 @@ export default function GameScene(props: Props) {
         }
         if (s.multi || s.locked) return;
         if (!s.grab && s.mode === "Look") {
-          s.angle = clamp(s.startYaw - dx * 0.006, -1.34, 1.34);
+          s.angle = s.startYaw - dx * 0.009;
           s.pitch = clamp(s.startPitch + dy * 0.005, 0.055, 1.13);
           return;
         }
@@ -282,15 +300,16 @@ export default function GameScene(props: Props) {
           return;
         }
         if (g.flying) return;
-        const next = pull(dx, dy, s.from, s.grab);
+        const next = pull(Math.cos(s.angle) < 0 ? -dx : dx, dy, s.from, s.grab);
         s.drag = !!next;
         if (!next) return;
         adjust(next);
         if (!s.full && s.aim.power === 100) {
           s.full = true;
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-            () => {},
-          );
+          if (latest.current.options.vibrate)
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+              () => {},
+            );
         }
       },
       onPanResponderRelease: () => {
@@ -340,18 +359,45 @@ export default function GameScene(props: Props) {
         slow = 0,
         end = 0,
         lastHit = -1;
+      let remaining = (props.level.seconds ?? 0) * 1000,
+        since = 0,
+        frames = 0,
+        due = 0;
       function tick(now: number) {
         if (!s.mounted || generation !== s.generation) return;
         if (!s.active || latest.current.paused) {
           prev = now;
+          since = due = frames = 0;
           s.frame = requestAnimationFrame(tick);
           return;
         }
-        if (!s.q && now - prev < 31) {
+        if (now + 1 < due) {
           s.frame = requestAnimationFrame(tick);
           return;
         }
-        const delta = Math.min(0.067, (now - prev) / 1000);
+        const opts = latest.current.options;
+        const interval = 1000 / opts.fps;
+        due = (due && now - due < interval ? due : now) + interval;
+        if (!since) since = now;
+        if (opts.counter) frames++;
+        if (opts.counter && now - since >= 750) {
+          measure(Math.round((frames * 1000) / (now - since)));
+          frames = 0;
+          since = now;
+        }
+        const ms = prev ? now - prev : 0;
+        if (props.level.seconds && !s.finished) {
+          const old = Math.ceil(remaining / 1000);
+          remaining = Math.max(0, remaining - ms);
+          if (Math.ceil(remaining / 1000) !== old)
+            count(Math.ceil(remaining / 1000));
+          if (remaining <= 0) {
+            s.finished = true;
+            latest.current.onTimeout();
+            return;
+          }
+        }
+        const delta = Math.min(0.067, ms / 1000);
         prev = now;
         try {
           honk -= delta;
@@ -561,55 +607,99 @@ export default function GameScene(props: Props) {
         ]}
       >
         <BarArt top />
-        <View style={{ flex: 1, paddingLeft: 5 }}>
+        <View
+          style={{
+            flexGrow: 1,
+            minWidth: compact ? 65 : 100,
+            flexBasis: 0,
+            paddingLeft: 5,
+          }}
+        >
           <Text numberOfLines={1} style={type(compact ? 12 : 15, "white")}>
             {String(props.level.id).padStart(2, "0")} {props.level.title}
           </Text>
           <Text numberOfLines={1} style={type(11, "white")}>
-            {locations[props.level.id - 1]}
+            {props.options.counter
+              ? fps + " fps"
+              : locations[props.level.id - 1]}
           </Text>
         </View>
-        {["Look", "Pan", "Aim"].map((m) => (
+        {props.level.seconds && (
+          <Text style={letter(18, seconds < 11 ? "#ffdf39" : "white")}>
+            {seconds}s
+          </Text>
+        )}
+        <Record say={say} />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          contentContainerStyle={{ gap: 3, alignItems: "center" }}
+        >
+          {" "}
+          {["Look", "Pan", "Aim"].map((m) => (
+            <Tap
+              key={m}
+              accessibilityState={{ selected: mode === m }}
+              onPress={() => selectMode(m)}
+              style={[
+                styles.lens,
+                { backgroundColor: mode === m ? "#102344" : slate },
+              ]}
+            >
+              <Text style={type(13, mode === m ? snow : field)}>{m}</Text>
+            </Tap>
+          ))}
           <Tap
-            key={m}
-            accessibilityState={{ selected: mode === m }}
-            onPress={() => selectMode(m)}
-            style={[
-              styles.lens,
-              { backgroundColor: mode === m ? "#102344" : slate },
-            ]}
+            accessibilityLabel="Zoom out"
+            style={styles.lens}
+            onPress={() => zoom(s.zoom / 1.2)}
           >
-            <Text style={type(13, mode === m ? snow : field)}>{m}</Text>
+            <Mark name="minus" color={ink} />
           </Tap>
-        ))}
-        <Tap
-          accessibilityLabel="Zoom out"
-          style={styles.lens}
-          onPress={() => zoom(s.zoom / 1.2)}
-        >
-          <Mark name="minus" color={ink} />
-        </Tap>
-        <Tap
-          accessibilityLabel="Reset camera"
-          style={styles.lens}
-          onPress={resetView}
-        >
-          <Text style={type(12, ink)}>Fit {scale}%</Text>
-        </Tap>
-        <Tap
-          accessibilityLabel="Zoom in"
-          style={styles.lens}
-          onPress={() => zoom(s.zoom * 1.2)}
-        >
-          <Mark name="plus" color={ink} />
-        </Tap>
-        <Tap
-          accessibilityLabel="Restart level"
-          style={styles.lens}
-          onPress={props.onReplay}
-        >
-          <Mark name="retry" color={ink} />
-        </Tap>
+          <Tap
+            accessibilityLabel="Reset camera"
+            style={styles.lens}
+            onPress={resetView}
+          >
+            <Text style={type(12, ink)}>Fit {scale}%</Text>
+          </Tap>
+          <Tap
+            accessibilityLabel="Zoom in"
+            style={styles.lens}
+            onPress={() => zoom(s.zoom * 1.2)}
+          >
+            <Mark name="plus" color={ink} />
+          </Tap>
+          {
+            <Tap
+              accessibilityLabel="Move catapult"
+              disabled={busy}
+              onPress={() => {
+                if (!g.flying && !s.finished) {
+                  const n = (distance + 1) % 4;
+                  g.sling.x = -5 - n;
+                  move(n);
+                  say(
+                    n
+                      ? "Slingshot moved back " + n + " m"
+                      : "Original position",
+                  );
+                }
+              }}
+              style={[styles.lens, { backgroundColor: blue }]}
+            >
+              <Text style={letter(11)}>Back {distance}m</Text>
+            </Tap>
+          }
+          <Tap
+            accessibilityLabel="Restart level"
+            style={styles.lens}
+            onPress={props.onReplay}
+          >
+            <Mark name="retry" color={ink} />
+          </Tap>
+        </ScrollView>{" "}
         <Tap
           accessibilityLabel="Pause"
           style={[styles.lens, { backgroundColor: gold }]}
@@ -675,7 +765,7 @@ export default function GameScene(props: Props) {
             </Pop>
           </View>
           <View style={{ flexDirection: "row", gap: 3 }}>
-            {items.map((it, i) => (
+            {items.slice(0, props.level.blast ? 1 : 3).map((it, i) => (
               <Tap
                 key={it.name}
                 disabled={busy}
@@ -806,10 +896,7 @@ export default function GameScene(props: Props) {
           false,
           busy,
         )}
-        {key(["LOW", "MED", "HIGH"][quality], () => {
-          s.q = (quality + 1) % 3;
-          setQuality(s.q);
-        })}
+        {key(["LOW", "MED", "HIGH"][quality], props.settings)}
         {key("FIRE", fire, true, busy || error)}
       </View>
       {receipt && (
@@ -834,7 +921,7 @@ export default function GameScene(props: Props) {
                 justifyContent: "center",
               }}
             >
-              {items.map((item, i) => (
+              {items.slice(0, props.level.blast ? 1 : 3).map((item, i) => (
                 <View key={item.name}>
                   {button(
                     item.name + " • " + item.cost,
@@ -887,7 +974,11 @@ export default function GameScene(props: Props) {
 }
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute" as const,
+    left: 0,
+    top: 0,
+    bottom: 0,
+    right: 0,
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: "#1c1049ab",

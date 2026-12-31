@@ -1,5 +1,7 @@
+import { prize } from "./prize";
+import { Palette, Store } from "./Studio";
 import { Mark, Tap } from "../ui";
-import React, { useEffect, useState, useRef } from "react";
+import React, { useLayoutEffect, useState, useRef } from "react";
 import {
   View,
   Text,
@@ -15,12 +17,34 @@ import { batch } from "./art";
 import { person } from "./people";
 import { ink, letter, button, mint, gold, lilac } from "../ui";
 export type Custom = { look: Look; name: string };
-export function Avatar({ look, size }: { look: Look; size: number }) {
+export function Avatar({
+  look,
+  size,
+  rank,
+}: {
+  look: Look;
+  size: number;
+  rank?: number;
+}) {
   const ref = useRef(look),
     dispose = useRef(() => {});
   ref.current = look;
-  useEffect(() => () => dispose.current(), []);
+  const mounted = useRef(true);
+  const renderOnce = useRef(() => {});
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      dispose.current();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    renderOnce.current();
+  }, [look]);
+
   function render(gl: ExpoWebGLRenderingContext) {
+    if (!mounted.current) return;
+    dispose.current();
     const canvas = gl.canvas || {
       width: gl.drawingBufferWidth,
       height: gl.drawingBufferHeight,
@@ -41,22 +65,47 @@ export function Avatar({ look, size }: { look: Look; size: number }) {
     const sun = new T.DirectionalLight(0xffefd8, 2.3);
     sun.position.set(-3, 4, 5);
     scene.add(sun);
+    const trophy = rank === undefined ? undefined : prize(scene, rank),
+      hand = new T.Vector3(),
+      born = Date.now();
+    if (trophy) {
+      cam.position.x = 0.26;
+      cam.zoom = 0.84;
+      cam.updateProjectionMatrix();
+    }
     let frame = 0,
       last: Look | undefined;
     function paint() {
-      if (ref.current !== last) {
+      if (!mounted.current) return;
+      if (trophy || ref.current !== last) {
         last = ref.current;
         b.reset();
-        person(b.draw, 3, 0, 0, 0, true, last);
+        const t = (Date.now() - born) / 1000;
+        person(
+          b.draw,
+          3,
+          0,
+          t,
+          0,
+          true,
+          last,
+          undefined,
+          "ready",
+          trophy ? hand : undefined,
+        );
+        trophy?.move(t, hand);
         b.flush();
         engine.render(scene, cam);
         gl.endFrameEXP();
       }
-      frame = requestAnimationFrame(paint);
+      if (trophy) frame = requestAnimationFrame(paint);
     }
+    if (!trophy) renderOnce.current = paint;
     paint();
     dispose.current = () => {
+      renderOnce.current = () => {};
       cancelAnimationFrame(frame);
+      trophy?.dispose();
       b.dispose();
       engine.dispose();
     };
@@ -82,140 +131,124 @@ export default function Builder({
   value,
   save,
   cancel,
+  store,
 }: {
   value: Custom;
   save: (c: Custom) => void;
   cancel: () => void;
+  store: Store;
 }) {
   const [look, set] = useState(value.look),
     [name, rename] = useState(value.name);
   const { width, height } = useWindowDimensions();
-  function field(key: "style" | "build", title: string, values: string[]) {
-    return (
-      <View style={s.row}>
-        <Text style={[letter(16), { width: 48 }]}>{title}</Text>
-        {values.map((v, i) => (
-          <Tap
-            key={v}
-            onPress={() => set({ ...look, [key]: i })}
-            style={[
-              s.choice,
-              { backgroundColor: look[key] === i ? gold : "white" },
-            ]}
-          >
-            <Text style={letter(15)}>{v}</Text>
-          </Tap>
-        ))}
-      </View>
-    );
-  }
-  function colors(key: "skin" | "shirt", title: string, options: string[]) {
-    return (
-      <View style={s.row}>
-        <Text style={[letter(16), { width: 48 }]}>{title}</Text>
-        {options.map((v) => (
-          <Tap
-            accessibilityLabel={title + " " + v}
-            key={v}
-            onPress={() => set({ ...look, [key]: v })}
-            style={{
-              backgroundColor: v,
-              borderRadius: 30,
-              width: 48,
-              height: 48,
-              borderWidth: look[key] === v ? 4 : 1,
-              borderColor: ink,
-            }}
-          >
-            {look[key] === v && <Mark name="check" color="white" />}
-          </Tap>
-        ))}
-      </View>
-    );
-  }
+  const [tab, change] = useState("Build");
+  const options = {
+    Build: ["Strong", "Lean", "Tall", "Compact", "Heavy", "Runner"],
+    Style: ["Fade", "Buns", "Cap", "Afro", "Twists", "Headband"],
+    Face: ["Classic", "Round", "Long", "Shades", "Moustache"],
+    Accessory: ["None", "Dark lenses", "Chain", "Studs", "Full set"],
+  };
+  const key = tab.toLowerCase() as keyof Look;
+  const choices = options[tab as keyof typeof options];
   return (
-    <ScrollView
-      contentContainerStyle={{
-        flexGrow: 1,
-        justifyContent: "center",
+    <View
+      style={{
+        flex: 1,
+        flexDirection: "row",
         alignItems: "center",
-        padding: 10,
+        padding: 12,
+        gap: 16,
       }}
     >
-      <View style={[s.row, { gap: 12, flexWrap: "wrap" }]}>
-        <View style={{ alignItems: "center", gap: 5 }}>
-          <Text style={letter(22, "white")}>My shooter</Text>
-          <Avatar look={look} size={Math.min(width * 0.34, height * 0.57)} />
-          <TextInput
-            value={name}
-            maxLength={12}
-            placeholder="Name"
-            selectTextOnFocus
-            onChangeText={rename}
-            style={[
-              letter(20),
-              s.choice,
-              { width: 160, backgroundColor: "white" },
-            ]}
-          />
-        </View>
-        <View
-          style={{
-            padding: 13,
-            borderWidth: 3,
-            borderRadius: 28,
-            borderColor: ink,
-            backgroundColor: "#fff5df",
-            gap: 10,
+      <View style={{ alignItems: "center", gap: 6 }}>
+        <Avatar look={look} size={Math.min(width * 0.31, height * 0.55)} />
+        <TextInput
+          style={[
+            letter(17),
+            {
+              borderRadius: 30,
+              padding: 10,
+              width: 165,
+              backgroundColor: "white",
+            },
+          ]}
+          value={name}
+          maxLength={12}
+          onChangeText={rename}
+        />
+      </View>
+      <View style={{ flex: 1, gap: 7, maxHeight: "100%" }}>
+        <Text style={letter(21, "white")}>
+          Shooter studio • {store.coins} coins
+        </Text>
+        <ScrollView
+          horizontal
+          style={{ flexGrow: 0, minHeight: 50 }}
+          contentContainerStyle={{ gap: 4 }}
+        >
+          {[
+            ...Object.keys(options),
+            "Skin",
+            "Shirt",
+            "Hair",
+            "Shorts",
+            "Shoes",
+            "Trim",
+          ].map((x) => (
+            <View key={x}>
+              {button(x, () => change(x), x === tab ? gold : "white", 14)}
+            </View>
+          ))}
+        </ScrollView>
+        <ScrollView
+          contentContainerStyle={{
+            padding: 8,
+            backgroundColor: "#fff9ea",
+            borderRadius: 20,
           }}
         >
-          {field("build", "Build", ["Strong", "Lean", "Tall"])}
-          {field("style", "Style", ["Fade", "Buns", "Cap"])}
-          {colors("skin", "Skin", [
-            "#522919",
-            "#71391f",
-            "#9b4f29",
-            "#b96136",
-            "#dd9060",
-            "#efb38a",
-          ])}
-          {colors("shirt", "Kit", [
-            "#fa5149",
-            "#ed4386",
-            "#7847da",
-            "#008daa",
-            "#029650",
-            "#f79b07",
-          ])}
-          <View style={s.row}>
-            {button("Back", cancel, lilac)}
-            {button(
-              "Save shooter",
-              () => save({ look, name: name.trim() || "Player" }),
-              mint,
-            )}
-          </View>
+          {choices ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {choices.map((x, i) => {
+                const cost =
+                    tab === "Accessory"
+                      ? i * 15
+                      : tab === "Style" && i === 4
+                        ? 40
+                        : 0,
+                  locked = cost && !store.owned.includes(x);
+                return (
+                  <View key={x}>
+                    {button(
+                      locked ? x + " • " + cost : x,
+                      () => {
+                        if (!locked || store.buy(x, cost))
+                          set({ ...look, [key]: i });
+                      },
+                      (look[key] ?? 0) === i ? mint : lilac,
+                      15,
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <Palette
+              skin={key === "skin"}
+              value={String(look[key] ?? "#211947")}
+              change={(c) => set({ ...look, [key]: c })}
+            />
+          )}
+        </ScrollView>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {button("Back", cancel, lilac)}
+          {button(
+            "Save shooter",
+            () => save({ look, name: name.trim() || "Player" }),
+            gold,
+          )}
         </View>
       </View>
-    </ScrollView>
+    </View>
   );
 }
-const s = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  choice: {
-    minHeight: 48,
-    minWidth: 48,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 2,
-    borderRadius: 25,
-    borderColor: ink,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-});

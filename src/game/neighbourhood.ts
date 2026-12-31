@@ -12,14 +12,14 @@ function surface(
 ) {
   const road = kind === "asphalt",
     court = kind === "court";
-  const geo = new T.PlaneGeometry(96, road ? 3.5 : court ? 2.6 : 36).rotateX(
+  const geo = new T.PlaneGeometry(240, road ? 3.5 : court ? 2.6 : 80).rotateX(
     -Math.PI / 2,
   );
   const mat = finish(
     court ? "road" : road ? "road" : "wall",
     q,
     road ? 20 : 24,
-    road || court ? 1 : 9,
+    road || court ? 1 : 20,
   );
   mat.color.set(
     road ? (wet ? 0x8798a8 : 0xb5c1c8) : court ? 0xe8e0d2 : 0xc69b69,
@@ -29,7 +29,7 @@ function surface(
   mesh.position.set(
     0,
     road ? (wet ? 0.021 : -0.004) : court ? 0.001 : -0.105,
-    road ? -3 : court ? 0 : 19.34,
+    road ? -3 : 0,
   );
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -48,7 +48,7 @@ export function neighbourhood(
 ) {
   const wet = id === 2 || id === 8;
   const skyLayer = skyDome(scene, wet, sky);
-  scene.fog = new T.Fog(wet ? 0xb1bed4 : 0xe8b883, 21, 45);
+  scene.fog = new T.Fog(wet ? 0xb1bed4 : 0xe8b883, 25, 46);
   const cleanup = [
     surface(scene, q, "asphalt", wet),
     surface(scene, q, "court", wet),

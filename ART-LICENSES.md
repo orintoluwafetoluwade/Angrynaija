@@ -109,3 +109,13 @@ SOFTWARE.
 - assets/ui/pad.png, coin.png, bolt.png, levels.png and cup.png — original gamepad, star coin, lightning, steps and trophy artwork drawn for Happy Naija. No external asset packs.
 - assets/ui/green-rush.png — original green sunburst and arcade confetti illustration created for Happy Naija.
 - assets/ui/brush-top.png and assets/ui/brush-bottom.png — original painted strokes and arcade confetti made for the gameplay bars.
+
+## Festival update
+
+- assets/ui/sling.png, dust.png, icon.png and foreground.png are original vector illustrations made for Happy Naija, rendered to PNG. The DUST lettering uses the bundled Fredoka font under SIL OFL 1.1.
+- assets/audio/market.mp3 (Market Highlife), race.mp3 (Fast Lane), pixel.mp3 (Pixel Parade) and lagoon.mp3 (Lagoon Sunset) are original instrumentals generated for this project using OpenAI Sound, subject to the applicable OpenAI terms. The fifth playlist entry is the existing Danfo Dash recording.
+- The trophy is built procedurally using the project's Three.js geometry and materials. The Android recording module uses Android MediaProjection and MediaStore. Neither adds a third-party asset pack.
+
+## Political Race and Campaign
+
+The Lagos roads, city, people, campaign stops, vehicles, aircraft and cinematic shots in src/election/scene.ts, projects.ts and materials.ts are original procedural work for Happy Naija. They reuse the project's existing mesh profiles, lettering, fonts, audio and the five CC0 surface and sky assets credited above. No additional stock artwork, external photographs, character scans, branded vehicle models, runner-game assets or third-party packages are included.

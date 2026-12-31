@@ -164,3 +164,52 @@ for (const booster of [1, 2]) {
   if (p.gates[0].hp || !p.blocks.some((b) => b.damaged))
     throw Error("Boost failed to penetrate");
 }
+
+import { stageFor } from "./src/game/festival";
+for (const mode of ["Time Trials", "Blast Run"] as const) {
+  let prior = Infinity;
+  for (let i = 1; i <= 10; i++) {
+    const l = stageFor(mode, i),
+      g = game(l);
+    let seconds = 0;
+    if (l.seconds) {
+      const ratio = l.seconds / obstructionLayers(i, l.targets.length);
+      if (ratio >= prior) throw Error("Timer progression");
+      prior = ratio;
+    }
+    while (g.shots && g.blocks.some((b) => !b.broken)) {
+      const target = g.blocks
+        .filter((b) => !b.broken)
+        .sort((a, b) => a.body.position.y - b.body.position.y)[0].body.position;
+      const x = target.x + 5;
+      const angle =
+        mode === "Time Trials" && g.gates.some((v) => v.hp)
+          ? 0
+          : Math.max(
+              0,
+              Math.round(
+                (Math.atan((target.y - 1.1 + 5 * (x / 14) ** 2) / x) * 180) /
+                  Math.PI,
+              ),
+            );
+      g.shoot({ angle, power: 97 });
+      while (g.flying) {
+        g.step();
+        seconds += dt;
+        if (seconds > 150) throw Error("Simulation stalled");
+      }
+    }
+    if (g.blocks.some((b) => !b.broken) || seconds > (l.seconds ?? 150))
+      throw Error(mode + " " + i + " failed");
+  }
+  console.log(mode, "all ten cleared");
+}
+const retreat = game(LEVELS[0]);
+retreat.sling.x = -8;
+const pullBack = { angle: 23, power: 85 };
+retreat.shoot(pullBack);
+for (let i = 1; i < 25; i++) {
+  retreat.step();
+  if (retreat.ball.position.distanceTo(trajectory(pullBack, i * dt, -8)) > 1e-6)
+    throw Error("Setback drift");
+}

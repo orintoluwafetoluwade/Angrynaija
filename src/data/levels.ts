@@ -14,6 +14,8 @@ export type TargetBlock = {
   material: "cardboard" | "plastic" | "concrete";
 };
 export type Level = {
+  seconds?: number;
+  blast?: boolean;
   id: number;
   title: string;
   subtitle: string;

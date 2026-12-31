@@ -1,0 +1,275 @@
+import React, { useState } from "react";
+import { Text, View, ScrollView, TextInput } from "react-native";
+import { button, letter, ink, gold, mint, lilac, Tap } from "../ui";
+import { BallDesign } from "./festival";
+export type Store = {
+  coins: number;
+  owned: string[];
+  buy: (name: string, price: number) => boolean;
+};
+const row = {
+  flexDirection: "row" as const,
+  gap: 6,
+  alignItems: "center" as const,
+  justifyContent: "center" as const,
+  flexWrap: "wrap" as const,
+};
+function hex(n: number) {
+  return n.toString(16).padStart(2, "0");
+}
+const hues = [
+  "#171626",
+  "#ffffff",
+  "#ff4343",
+  "#ff871f",
+  "#ffd930",
+  "#11ad5b",
+  "#23dee0",
+  "#1752ed",
+  "#9035fc",
+  "#ff2d90",
+  "#52212c",
+  "#006848",
+  "#a7fcba",
+  "#fbabae",
+  "#46418f",
+  "#00c5ad",
+  "#ffde95",
+  "#a87c41",
+  "#9eabe9",
+  "#32465d",
+];
+const tones = [
+  "#34190e",
+  "#592e1d",
+  "#71391f",
+  "#874124",
+  "#9b4f29",
+  "#b96136",
+  "#dd9060",
+  "#efb38a",
+  "#f5cd97",
+  "#ffdec2",
+  "#422219",
+  "#834728",
+  "#b87652",
+  "#692b12",
+  "#935a3c",
+  "#cd967c",
+  "#f5bfa9",
+  "#ef9871",
+  "#a06349",
+  "#713f33",
+];
+export function Palette({
+  value,
+  change,
+  skin = false,
+}: {
+  value: string;
+  change: (c: string) => void;
+  skin?: boolean;
+}) {
+  const [draft, type] = useState("");
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={row}>
+        {(skin ? tones : hues).map((c) => (
+          <Tap
+            children={null}
+            key={c}
+            accessibilityLabel={c}
+            style={{
+              backgroundColor: c,
+              width: 32,
+              height: 32,
+              borderRadius: 22,
+              borderWidth: value === c ? 4 : 1,
+              borderColor: ink,
+            }}
+            onPress={() => {
+              type("");
+              change(c);
+            }}
+          />
+        ))}
+      </View>
+      {["R", "G", "B"].map((label, i) => (
+        <View key={label} style={row}>
+          <Text style={letter(14)}>{label}</Text>
+          {Array.from({ length: 16 }, (_, k) => {
+            const c =
+              value.slice(0, 1 + i * 2) + hex(k * 17) + value.slice(3 + i * 2);
+            return (
+              <Tap
+                children={null}
+                key={k}
+                accessibilityLabel={label + " " + k * 17}
+                style={{
+                  width: 16,
+                  height: 28,
+                  borderRadius: 5,
+                  backgroundColor: c,
+                  borderColor: ink,
+                  borderWidth: c === value ? 2 : 0,
+                }}
+                onPress={() => {
+                  type("");
+                  change(c);
+                }}
+              />
+            );
+          })}
+        </View>
+      ))}
+      <View style={row}>
+        <Text style={letter(14)}>Custom hex</Text>
+        <TextInput
+          key={value}
+          placeholder={value}
+          maxLength={7}
+          style={[
+            letter(16),
+            {
+              padding: 8,
+              backgroundColor: "white",
+              width: 115,
+              borderRadius: 18,
+            },
+          ]}
+          onChangeText={(t) => {
+            type(t);
+            if (/^#?[a-f0-9]{6}$/i.test(t)) change("#" + t.replace("#", ""));
+          }}
+          value={draft}
+        />
+        <View
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: value,
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+export function BallLab({
+  ball,
+  save,
+  store,
+  back,
+}: {
+  ball: BallDesign;
+  save: (b: BallDesign) => void;
+  store: Store;
+  back: () => void;
+}) {
+  const [b, set] = useState(ball),
+    [trim, toggle] = useState(false);
+  return (
+    <View
+      style={{
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        padding: 14,
+      }}
+    >
+      <View style={{ width: "31%", alignItems: "center", gap: 10 }}>
+        <Text style={letter(23, "white")}>Ball lab</Text>
+        <View
+          style={{
+            width: 112,
+            height: b.shape === 1 ? 88 : 112,
+            borderRadius: b.shape === 2 ? 10 : 70,
+            backgroundColor: b.color,
+            transform: [{ rotate: "-18deg" }],
+            overflow: "hidden",
+            justifyContent: "center",
+            gap: 14,
+            borderWidth: 3,
+            borderColor: ink,
+          }}
+        >
+          {b.pattern !== 2 && (
+            <View
+              style={{
+                height: b.pattern === 1 ? 10 : 24,
+                backgroundColor: b.trim,
+              }}
+            />
+          )}
+          {b.pattern === 1 && (
+            <View style={{ height: 10, backgroundColor: b.trim }} />
+          )}
+          {b.pattern >= 2 &&
+            Array.from({ length: 6 }, (_, i) => (
+              <View
+                key={i}
+                style={{
+                  backgroundColor: b.trim,
+                  width: 16,
+                  height: 16,
+                  borderRadius: 12,
+                  position: "absolute",
+                  left: 45 + 34 * Math.cos((i * Math.PI) / 3),
+                  top:
+                    (b.shape === 1 ? 34 : 45) +
+                    28 * Math.sin((i * Math.PI) / 3),
+                }}
+              />
+            ))}
+        </View>
+        <Text style={letter(15, "white")}>{store.coins} coins • Cosmetic</Text>
+        {button("Equip ball", () => save(b), gold)}
+        {button("Back", back, lilac)}
+      </View>
+      <ScrollView
+        contentContainerStyle={{
+          gap: 9,
+          padding: 12,
+          borderRadius: 24,
+          backgroundColor: "#fff7df",
+        }}
+      >
+        {[
+          ["Round", "Oval", "Cube"],
+          ["Stripe", "Twin", "Dots", "Orbit"],
+        ].map((list, j) => (
+          <View key={j} style={row}>
+            {list.map((name, i) => {
+              const price = name === "Cube" ? 40 : name === "Orbit" ? 65 : 0,
+                locked = price && !store.owned.includes(name),
+                k = j ? "pattern" : "shape";
+              return (
+                <View key={name}>
+                  {button(
+                    locked ? name + " • " + price : name,
+                    () => {
+                      if (!locked || store.buy(name, price))
+                        set({ ...b, [k]: i });
+                    },
+                    b[k] === i ? gold : lilac,
+                    14,
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        ))}
+        <View style={row}>
+          {button("Body", () => toggle(false), trim ? "white" : mint)}
+          {button("Pattern", () => toggle(true), trim ? mint : "white")}
+        </View>
+        <Palette
+          key={String(trim)}
+          value={trim ? b.trim : b.color}
+          change={(c) => set({ ...b, [trim ? "trim" : "color"]: c })}
+        />
+      </ScrollView>
+    </View>
+  );
+}

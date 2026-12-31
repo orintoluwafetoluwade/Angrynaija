@@ -23,18 +23,19 @@ export function person(
   custom?: Look,
   pocket?: { x: number; y: number },
   mood: "ready" | "cheer" | "miss" = "ready",
+  hand?: T.Vector3,
 ) {
   const style = custom?.style ?? id,
     build = custom?.build ?? id;
   const { shirt, skin } = custom ?? crew[id];
   const black = 0x161516,
-    denim = 0x273441,
-    sole = 0xd8d0ba;
+    denim = custom?.shorts ?? 0x273441,
+    sole = custom?.shoes ?? 0xd8d0ba;
   const cheer = mood === "cheer",
     miss = mood === "miss";
   const hop = cheer ? 0.17 * Math.abs(Math.sin(time * 7)) : 0;
-  const width = [0.56, 0.434, 0.48][build],
-    height = [2.06, 1.94, 2.18][build];
+  const width = [0.56, 0.434, 0.48, 0.51, 0.62, 0.46][build],
+    height = [2.06, 1.94, 2.18, 1.86, 2.15, 2.04][build];
   const phase = Math.sin(time * 2.65);
   const upper = 0.192 * height,
     lower = 0.185 * height;
@@ -65,6 +66,13 @@ export function person(
   face.multiply(
     new T.Matrix4().makeRotationX(
       miss ? 0.52 : cheer ? -0.21 : pocket ? -0.09 : phase * 0.034,
+    ),
+  );
+  face.scale(
+    new T.Vector3(
+      [1, 1.14, 0.95, 1.05, 1.1][custom?.face ?? 0],
+      [1, 0.96, 1.1, 0.91, 1][custom?.face ?? 0],
+      1,
     ),
   );
   face.setPosition(x + lean + 0.025, shoulder + 0.27 + hop, 0);
@@ -115,7 +123,16 @@ export function person(
     bone(denim, side * 0.098, hip, knee, kneeY, z, 0.217);
     bone(denim, knee, kneeY, foot, 0.146, z, 0.158);
     shape(denim, knee, kneeY, z, 0.168, 0.196, 0.175);
-    shape(black, foot + 0.05, 0.091, z, 0.31, 0.166, 0.153, -0.13);
+    shape(
+      custom?.shoes ?? black,
+      foot + 0.05,
+      0.091,
+      z,
+      0.31,
+      0.166,
+      0.153,
+      -0.13,
+    );
     shape(sole, foot + 0.05, 0.026, z, 0.33, 0.055, 0.162);
     shape(sole, foot + 0.08, 0.126, z + 0.069, 0.109, 0.025, 0.02, -0.28);
   }
@@ -141,20 +158,26 @@ export function person(
     const sx = lean + side * width * 0.33,
       sy = shoulder - 0.012;
     const z = side * (portrait ? 0.015 : 0.146);
-    const tx = cheer
-      ? side * 0.56
-      : active
-        ? (holding?.x ?? 0.54 + 0.32 * recoil)
-        : portrait
-          ? side * width * 0.63
-          : sx + 0.058 + phase * 0.015;
-    const ty = cheer
-      ? sy + 0.56 + 0.056 * Math.sin(time * 9)
-      : active
-        ? holding
-          ? handY
-          : 1.09 + 0.27 * recoil
-        : sy - armLength * (portrait ? 0.968 : 0.935);
+    const tx =
+      hand && side === 1
+        ? 0.68
+        : cheer
+          ? side * 0.56
+          : active
+            ? (holding?.x ?? 0.54 + 0.32 * recoil)
+            : portrait
+              ? side * width * 0.63
+              : sx + 0.058 + phase * 0.015;
+    const ty =
+      hand && side === 1
+        ? sy - 0.32
+        : cheer
+          ? sy + 0.56 + 0.056 * Math.sin(time * 9)
+          : active
+            ? holding
+              ? handY
+              : 1.09 + 0.27 * recoil
+            : sy - armLength * (portrait ? 0.968 : 0.935);
     const dx = tx - sx,
       dy = ty - sy;
     const length = Math.max(0.001, Math.hypot(dx, dy)),
@@ -167,7 +190,7 @@ export function person(
     );
     const along = (upper * upper - lower * lower + d * d) / (2 * d);
     const arc = Math.sqrt(Math.max(0, upper * upper - along * along));
-    const bend = cheer ? -side : portrait ? -side : 1;
+    const bend = hand && side === 1 ? 1 : cheer ? -side : portrait ? -side : 1;
     const ex = sx + ux * along + bend * uy * arc,
       ey = sy + uy * along - bend * ux * arc;
     const wx = sx + d * ux,
@@ -191,6 +214,7 @@ export function person(
     );
     const px = wx + (wx - ex) * 0.095,
       py = wy + (wy - ey) * 0.095;
+    if (hand && side === 1) hand.set(x + px, py + hop, z);
     shape(skin, px, py, z, 0.097, 0.145, 0.094, turn);
     shape(
       skin,
@@ -203,8 +227,52 @@ export function person(
       turn - 0.33,
     );
   }
+  drawHead(draw, face, style, skin, shirt, time, custom);
+  const trim = custom?.trim ?? 0xffcd30;
+  if (custom?.accessory === 2 || custom?.accessory === 4) {
+    for (const k of [-1, 1])
+      shape(
+        trim,
+        lean + k * 0.058,
+        shoulder - 0.031,
+        0.171,
+        0.02,
+        0.21,
+        0.025,
+        k * 0.52,
+      );
+    shape(trim, lean, shoulder - 0.139, 0.178, 0.073, 0.073, 0.022);
+  }
+  if (custom?.trim)
+    shape(
+      trim,
+      lean * 0.66,
+      shoulder - 0.19,
+      0.17,
+      width * 0.7,
+      0.053,
+      0.023,
+      0.18,
+      0,
+    );
+}
+
+// The slingshot, running and campaign rigs all use the same head, scaled
+// and oriented by the parent bone supplied by each animation.
+export function drawHead(
+  draw: Draw,
+  face: T.Matrix4,
+  style: number,
+  skin: string,
+  shirt: string,
+  time: number,
+  custom?: Look,
+) {
+  const black = 0x161516;
+  const shape = draw;
   shape(skin, 0, 0, 0, 0.236, 0.309, 0.266, 0, 8, face);
-  shape(black, 0, 0.081, -0.021, 0.251, 0.185, 0.275, 0, 1, face);
+  const hair = custom?.hair ?? black;
+  shape(hair, 0, 0.081, -0.021, 0.251, 0.185, 0.275, 0, 1, face);
   for (const side of [-1, 1]) {
     shape(skin, side * 0.116, -0.014, 0, 0.042, 0.084, 0.049, 0, 1, face);
     shape(
@@ -250,9 +318,37 @@ export function person(
   if (style === 0)
     shape(black, 0, -0.107, 0.045, 0.172, 0.103, 0.183, 0, 1, face);
   if (style === 1)
-    shape(black, 0, 0.094, -0.147, 0.19, 0.193, 0.192, 0, 1, face);
+    shape(hair, 0, 0.094, -0.147, 0.19, 0.193, 0.192, 0, 1, face);
   if (style === 2) {
     shape(shirt, 0, 0.103, 0, 0.276, 0.174, 0.299, 0, 1, face);
     shape(black, 0, 0.065, 0.149, 0.268, 0.029, 0.202, -0.026, 1, face);
   }
+
+  const trim = custom?.trim ?? 0xffcd30;
+  if (style === 3) shape(hair, 0, 0.147, -0.03, 0.343, 0.296, 0.33, 0, 1, face);
+  if (style === 4)
+    for (let k = -2; k <= 2; k++)
+      shape(
+        hair,
+        k * 0.052,
+        0.156,
+        -0.02,
+        0.055,
+        0.17,
+        0.235,
+        k * 0.1,
+        1,
+        face,
+      );
+  if (style === 5) shape(trim, 0, 0.079, 0, 0.269, 0.058, 0.294, 0, 2, face);
+  if (custom?.face === 3 || custom?.accessory === 1) {
+    for (const k of [-1, 1])
+      shape(black, k * 0.06, 0.004, 0.126, 0.111, 0.068, 0.04, 0, 1, face);
+    shape(trim, 0, 0.01, 0.14, 0.055, 0.013, 0.02, 0, 0, face);
+  }
+  if (custom?.face === 4)
+    shape(hair, 0, -0.057, 0.127, 0.115, 0.027, 0.02, 0, 1, face);
+  if (custom?.accessory === 3 || custom?.accessory === 4)
+    for (const k of [-1, 1])
+      shape(trim, k * 0.126, -0.056, 0.024, 0.048, 0.073, 0.042, 0, 1, face);
 }
