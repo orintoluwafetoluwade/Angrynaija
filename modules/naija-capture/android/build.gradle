@@ -4,4 +4,10 @@ plugins {
 }
 group = 'naija.capture'
 version = '1.0.0'
-android { namespace "naija.capture" }
+android {
+  namespace "naija.capture"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
