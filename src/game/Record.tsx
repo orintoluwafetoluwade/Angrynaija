@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Text, AppState } from "react-native";
+import { Platform, Text, AppState, PermissionsAndroid } from "react-native";
 import { Tap, letter, gold, pink } from "../ui";
 import { requireOptionalNativeModule } from "expo";
 export const native =
@@ -17,15 +17,27 @@ export function Record({ say }: { say: (v: string) => void }) {
       "status",
       ({ state: v }: { state: string }) => {
         if (!active) return;
-        set(v === "recording" ? v : "idle");
+        set(
+          v.startsWith("recording")
+            ? "recording"
+            : v === "saving"
+              ? "pending"
+              : "idle",
+        );
         say(
-          v === "recording"
-            ? "Recording screen • no audio"
-            : v === "saved"
-              ? "Saved in Movies / Happy Naija"
-              : v === "cancelled"
-                ? "Recording cancelled"
-                : "Recording could not be saved",
+          v === "saving"
+            ? "Saving recording…"
+            : v === "recordingAudio"
+              ? "Recording screen + game audio"
+              : v === "savedSilent"
+                ? "Saved without sound"
+                : v === "recording"
+                  ? "Recording screen • no audio"
+                  : v === "saved"
+                    ? "Saved in Movies / Happy Naija"
+                    : v === "cancelled"
+                      ? "Recording cancelled"
+                      : "Recording could not be saved",
         );
       },
     );
@@ -48,13 +60,25 @@ export function Record({ say }: { say: (v: string) => void }) {
     set("pending");
     try {
       if (native) {
+        if (native.supportsAudio?.()) {
+          await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+            {
+              title: "Include game sound?",
+              message:
+                "Android needs audio permission to capture this game’s playback. Your microphone is not recorded. Deny for silent video.",
+              buttonPositive: "Continue",
+            },
+          );
+          if (!alive.current) return;
+        }
         stop.current = () => native.stop();
         native.request();
         return;
       }
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
-        audio: false,
+        audio: true,
       });
       if (!alive.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -79,6 +103,11 @@ export function Record({ say }: { say: (v: string) => void }) {
         };
         stream.getVideoTracks()[0].onended = stop.current;
         rec.start(1000);
+        say(
+          stream.getAudioTracks().length
+            ? "Recording screen + audio"
+            : "Recording without sound • enable tab audio to include it",
+        );
         set("recording");
       } catch (e) {
         stream.getTracks().forEach((t) => t.stop());

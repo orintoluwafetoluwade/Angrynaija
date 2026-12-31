@@ -564,9 +564,9 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     const { skin, shirt } = look,
       trim = look.trim ?? cream,
       pants = look.shorts ?? navy;
-    const width = [0.535, 0.435, 0.476, 0.49, 0.574, 0.46][look.build] ?? 0.46;
+    const width = [0.555, 0.49, 0.51, 0.52, 0.584, 0.51][look.build] ?? 0.46;
     const scale = extra
-      ? 0.92
+      ? 0.975
       : ([1, 0.969, 1.066, 0.932, 1.044, 1][look.build] ?? 1);
     const slide = action === "slide",
       down = action === "down",
@@ -727,6 +727,39 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       block(pants, 0, 0, 0, width * 0.83, 0.243, 0.316, 1);
       block(shirt, 0, 0.367, 0, width, 0.821, 0.354, 6, 0, Math.PI);
       block(trim, 0, 0.047, 0, width * 0.84, 0.04, 0.332, 2);
+      if (close) {
+        for (const side of [-1, 1]) {
+          block(
+            trim,
+            side * 0.087,
+            0.643,
+            -0.164,
+            0.037,
+            0.199,
+            0.028,
+            5,
+            0.02,
+            0,
+            -side * 0.78,
+          );
+          block(
+            pants,
+            side * width * 0.33,
+            0.26,
+            0.107,
+            0.029,
+            0.382,
+            0.051,
+            1,
+            0,
+            0,
+            -side * 0.062,
+          );
+          block(trim, side * 0.022, 0.23, -0.174, 0.014, 0.271, 0.012);
+        }
+        block(cream, 0.107, 0.512, -0.181, 0.068, 0.08, 0.017, 5);
+        block(green, 0.107, 0.512, -0.193, 0.027, 0.08, 0.011);
+      }
       if (close && !extra) {
         for (const s of [-1, 1])
           block(
@@ -776,6 +809,53 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       stretch.set([1, 1.14, 0.95, 1.05, 1.1][f], [1, 0.96, 1.1, 0.91, 1][f], 1),
     );
     parent = head;
+    if (close) {
+      const hair = look.hair ?? 0x251913;
+      for (const side of [-1, 1]) {
+        block(
+          hair,
+          side * 0.05,
+          0.035,
+          0.122,
+          0.073,
+          0.013,
+          0.009,
+          1,
+          0,
+          0,
+          -side * 0.11,
+        );
+        block(cream, side * 0.05, 0.005, 0.124, 0.05, 0.019, 0.01, 1);
+        block(
+          hair,
+          side * 0.032,
+          -0.057,
+          0.132,
+          0.072,
+          0.018,
+          0.014,
+          1,
+          0,
+          0,
+          -side * 0.19,
+        );
+        if (look.style % 2 === 0)
+          block(
+            hair,
+            side * 0.085,
+            -0.073,
+            0.068,
+            0.046,
+            0.111,
+            0.074,
+            1,
+            0,
+            0,
+            side * 0.43,
+          );
+      }
+      block(hair, 0, -0.119, 0.067, 0.161, 0.068, 0.144, 1);
+    }
     if (close || !extra) {
       drawHead(
         (c, x, y, z, w, h, d, r, k, m) => {
@@ -1222,12 +1302,12 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
   function race(g: Round) {
     const a = g.player,
       p = a.z;
-    cam.position.set(a.x * 0.82, 4.02 + heightOf(a) * 0.6, 7.51 - p);
-    cam.lookAt(a.x * 0.83, 0.87 + heightOf(a) * 0.48, -p - 6.3);
+    cam.position.set(a.x * 0.82, 4.02 + heightOf(a) * 0.98, 7.51 - p);
+    cam.lookAt(a.x * 0.83, 0.87 + heightOf(a) * 0.85, -p - 6.3);
     road(p);
     for (const gate of g.track.gates) {
       const { kind: k, x, z, w } = gate;
-      if (z < p - 5 || z > p + 85) continue;
+      if (z < p - 5 || z > p + 85 || (a.lift && z < p - 1)) continue;
       if (gate.variant === "Refuse cart") {
         for (const s of [-1, 1]) {
           block(
@@ -1468,16 +1548,45 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     const sx = work ? work.x : x,
       sz = work ? -work.z : z;
     const wide = work?.kind === 3 || work?.kind === 4;
-    const zoom = driving ? 1.21 : 1;
+    const eye = g.view === 2,
+      top = g.view === 1;
+    const yaw = g.yaw,
+      dx = Math.sin(yaw),
+      dz = Math.cos(yaw);
+    let radius = top ? 3 : eye ? 0 : driving ? 8.1 : 4.8;
+    let altitude = top
+      ? 16 + g.tilt * 13
+      : eye
+        ? 1.86
+        : driving
+          ? 4.6
+          : 2.58 + g.tilt * 4;
+    if (!eye && !top) {
+      // Keep the boom outside building footprints at tight corners.
+      for (let d = 0.8; d < radius; d += 0.2) {
+        const cx = x + dx * d,
+          cz = z + dz * d;
+        if (
+          Math.abs(cx - 40 * Math.round(cx / 40)) > 7.6 &&
+          Math.abs(cz - 40 * Math.round(cz / 40)) > 7.6
+        ) {
+          radius = d;
+          break;
+        }
+      }
+    }
+    const f = eye ? 0 : cut;
+    const distanceAhead = top ? 0 : eye ? 6 : driving ? 4 : 1.8;
     cam.position.set(
-      x + (sx - x + (work?.kind === 2 ? 4.12 : 2.85)) * cut,
-      9.35 * zoom * (1 - cut) + (wide ? 4.74 : 3.16) * cut,
-      (z + 9.42 * zoom) * (1 - cut) + (sz + (wide ? 5.71 : 4.27)) * cut,
+      (x + dx * radius) * (1 - f) + (sx + (work?.kind === 2 ? 4.12 : 2.85)) * f,
+      altitude * (1 - f) + (wide ? 4.74 : 3.16) * f,
+      (z + dz * radius) * (1 - f) + (sz + (wide ? 5.71 : 4.27)) * f,
     );
     cam.lookAt(
-      x + (sx - x) * cut,
-      (wide ? 1.97 : 1.35) * cut,
-      (z - 3.1) * (1 - cut) + (sz - (wide ? 2.91 : 2.4)) * cut,
+      (x - dx * distanceAhead) * (1 - f) + sx * f,
+      (top ? 0 : eye ? 1.58 - g.tilt * 7 : 1.18) * (1 - f) +
+        (wide ? 1.97 : 1.35) * f,
+      (z - dz * distanceAhead) * (1 - f) + (sz - (wide ? 2.91 : 2.4)) * f,
     );
     block(0x41abc5, x, -1.2, z, 230, 0.8, 240);
     block(0xd2b587, 0, -0.29, 0, 276, 0.5, 276);
@@ -1545,7 +1654,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     for (let i = 0; i < 36; i++) {
       const bx = (i % 6) * 40 - 100,
         bz = Math.floor(i / 6) * 40 - 100;
-      if (Math.abs(bx - x) > 48 || bz < z - 58 || bz > z + 23) continue;
+      if (Math.abs(bx - x) > 48 || Math.abs(bz - z) > 54) continue;
       block(0xa9b798, bx, 0.054, bz, 24, 0.164, 24);
       const park = i % 7 === 0;
       for (const side of [-1, 1]) {
@@ -1598,7 +1707,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
           continue;
         }
         const h =
-          pz > z
+          (pz - z) * dz + (px - x) * dx > 0
             ? Math.min(3.1, 1.5 + Math.abs(x - px) * 0.38)
             : 4 + Math.sin(i * 7 + j * 4) * 2 + ((i + j) % 4) * 1.39;
         building(px, pz, h, 11.65, 11.65, i * 5 + j, Math.abs(px - x) < 30);
@@ -1607,8 +1716,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       tree(bx + 11, bz - 11, i);
     }
     for (const s of city) {
-      if (Math.abs(s.x - x) > 36 || Math.abs(s.z - a.z) > 44 || s.z < a.z - 17)
-        continue;
+      if (Math.abs(s.x - x) > 36 || Math.abs(s.z - a.z) > 44) continue;
       const progress = a.task === s.id ? 1 - a.wait / g.actionTime : 0;
       const done = a.done.has(s.id),
         focus = g.focus().id === s.id;
@@ -1739,7 +1847,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
         simplePerson(-2.21, 0.65, s.id);
       }
       parent = undefined;
-      if (s.kind === 2 && !done) {
+      if (s.kind === 2 && !done && !(active && eye)) {
         const sign = s.x > 0 ? -1 : 1;
         const bx = tx,
           bz = tz - 1.53;
@@ -1778,7 +1886,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       if (active && s.kind === 3) worker(tx + 1.63, 0, tz - 3.27, time, false);
     }
     for (const b of g.actors) {
-      if (distance(a, b) > 39) continue;
+      if (distance(a, b) > 39 || (b === a && eye)) continue;
       if (b === a && work?.kind === 2) {
         const f = ease(p / 0.45);
         if (f < 1)
@@ -2164,6 +2272,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     else if (t < 7) cam.position.set(4.7 - k * 0.55, 1.58, z - 5 + k * 0.58);
     else if (t < 10.5)
       cam.position.set(7 + k * 1.28, 24 - k, z + 13 - k * 1.85);
+    else if (t < 12.25) cam.position.set(-4.82 + 2 * (t - 10.5), 0.78, z - 6.6);
     else cam.position.set(3.32 - k * 0.347, 1.68, z - 0.12 + k * 0.32);
     cam.lookAt(
       t >= 10.5 ? 0.98 : 0,
@@ -2174,11 +2283,41 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     for (const s of [-1, 1])
       for (let i = -1; i <= 1; i++) {
         if (!i) continue;
-        vehicle(s * 2.98, z + i * 8.7, false, false, 0, i ? navy : 0x293646);
+        const cx = s * 2.98,
+          cz = z + i * 8.7;
+        const paint = s > 0 ? 0x323e4d : 0x12131b;
+        vehicle(cx, cz, false, false, 0, paint, undefined, p);
+        block(ink, cx, 0.766, cz - 2.234, 1.04, 0.449, 0.076, 5);
+        if (s > 0) {
+          for (let j = -5; j <= 5; j++)
+            block(
+              0xb3c2c9,
+              cx + j * 0.081,
+              0.76,
+              cz - 2.284,
+              0.025,
+              0.399,
+              0.025,
+            );
+          block(0x31445b, cx, 1.415, cz + 0.15, 1.83, 0.8, 2.59, 14);
+          block(paint, cx, 1.843, cz + 0.15, 1.91, 0.102, 2.67, 5);
+        } else {
+          for (let j = -2; j <= 2; j++)
+            block(
+              0xc0ccdb,
+              cx,
+              0.77 + j * 0.071,
+              cz - 2.287,
+              0.97,
+              0.022,
+              0.02,
+            );
+          block(steel, cx, 0.78, cz - 2.31, 0.215, 0.215, 0.059, 4);
+        }
         block(
           Math.sin(time * 15 + s) > 0 ? 0x217bff : red,
           s * 2.98,
-          1.75,
+          s > 0 ? 1.978 : 1.75,
           z + i * 8.7,
           0.77,
           0.16,
@@ -2186,12 +2325,32 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
           3,
         );
       }
-    vehicle(0, z, false, false, 0, 0x091327, g.player.look);
+    vehicle(0, z, false, false, 0, 0x091327, g.player.look, p);
     helicopter(z + 3);
   }
   function oath(g: Round) {
     const t = g.stage;
-    cam.position.set(1.42, 1.87, Math.max(3.1, 6 - t * 0.8));
+    cam.position.set(
+      1.62 * Math.cos(t * 0.51),
+      1.87 + 0.26 * Math.sin(t * 0.63),
+      Math.max(3.1, 7 - t * 0.93),
+    );
+    for (let i = 0; i < 48; i++) {
+      const u = (i * 0.381 + t * 0.42) % 1;
+      block(
+        [gold, cream, green][i % 3],
+        Math.sin(i * 4.56) * 3,
+        4.6 * (1 - u),
+        Math.sin(i * 6.7) * 1.7,
+        0.08,
+        0.042,
+        0.013,
+        3,
+        t * 4,
+        i,
+        t * 6,
+      );
+    }
     cam.lookAt(0, 1.42, 0);
     building(0, -8, 10, 18, 7, 6);
     block(cream, 0, -0.21, 0, 23, 0.42, 20);
@@ -2209,7 +2368,22 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       block(steel, s * 2, 1, -1, 0.04, 2, 0.04, 2);
       simplePerson(s * 2.8, -1, 3);
     }
-    rider(g.player.look, 0, 0, 0, Math.PI, 0, "wave");
+    const entry = ease(t / 2);
+    rider(
+      g.player.look,
+      -1.68 * (1 - entry),
+      0,
+      -0.6 * (1 - entry),
+      Math.PI * (0.55 + 0.45 * entry),
+      t * 7,
+      t < 2 ? "walk" : "wave",
+    );
+    block(0x214837, 0.32, 1.442, 0.64, 0.42, 0.081, 0.31, 5);
+    block(cream, 0.32, 1.484, 0.64, 0.39, 0.011, 0.3);
+    for (const side of [-1, 1]) {
+      block(steel, side * 0.35, 1.51, 0.846, 0.023, 0.351, 0.024, 2, -0.4);
+      block(ink, side * 0.35, 1.69, 0.769, 0.069, 0.074, 0.172, 1);
+    }
     block(0x653a2c, 0, 0.71, 0.65, 1.17, 1.42, 0.66);
     block(gold, 0, 1.36, 0.66, 1.37, 0.09, 0.82);
     block(gold, 0, 1, 1, 0.46, 0.46, 0.46, 4);

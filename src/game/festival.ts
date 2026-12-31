@@ -101,7 +101,7 @@ export const standard: BallDesign = {
 export const defaults = {
   fps: 60,
   quality: 1,
-  counter: false,
+  counter: true,
   vibrate: true,
   music: true,
   sound: true,

@@ -30,6 +30,7 @@ class CaptureModule : Module() {
         }
       }
     }
+    Function("supportsAudio") { true }
     Function("request") {
       val activity = requireNotNull(appContext.currentActivity)
       check(Build.VERSION.SDK_INT >= 29)
@@ -59,7 +60,8 @@ class CaptureModule : Module() {
 class CaptureService : Service() {
   companion object { var notifyUI: ((String)->Unit)? = null }
   private var recorder: MediaRecorder? = null
-  private var output: ParcelFileDescriptor? = null
+  private var audio: GameAudio? = null
+  private val movie by lazy { java.io.File(cacheDir,"movie-${System.nanoTime()}.mp4") }
   private var projection: MediaProjection? = null
   private var display: VirtualDisplay? = null
   private var destination: Uri? = null
@@ -89,8 +91,6 @@ class CaptureService : Service() {
         put(MediaStore.MediaColumns.IS_PENDING,1)
       }))
       destination = uri
-      val fd = requireNotNull(contentResolver.openFileDescriptor(uri,"w"))
-      output = fd
       val video = MediaRecorder()
       recorder = video
       video.apply {
@@ -100,28 +100,52 @@ class CaptureService : Service() {
         setVideoSize(w,h)
         setVideoFrameRate(30)
         setVideoEncodingBitRate(5000000)
-        setOutputFile(fd.fileDescriptor)
+        setOutputFile(movie.path)
         setOnErrorListener { _,_,_ -> stopSelf() }
         prepare()
       }
       display = requireNotNull(session.createVirtualDisplay("Happy Naija",w,h,metrics.densityDpi,16,video.surface,null,null))
+      if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        audio = runCatching { GameAudio(session,cacheDir) }.getOrNull()
       video.start()
       started = true
-      notifyUI?.invoke("recording")
+      notifyUI?.invoke(if(audio==null) "recording" else "recordingAudio")
     } catch (_:Exception){ stopSelf() }
     return START_NOT_STICKY
   }
   override fun onDestroy() {
-    var ok = started && runCatching { recorder!!.stop() }.isSuccess
+    val sound = audio
+    sound?.stop()
+    val ok = started && runCatching { recorder!!.stop() }.isSuccess
     runCatching { display?.release() }
     runCatching { recorder?.release() }
-    runCatching { output?.close() }
     runCatching { projection?.stop() }
-    destination?.let { uri ->
-      if(ok) ok = runCatching { contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING,0) },null,null)>0 }.getOrDefault(false)
-      if(!ok) runCatching { contentResolver.delete(uri,null,null) }
+    val uri = destination
+    notifyUI?.invoke("saving")
+    kotlin.concurrent.thread(name="Save game clip") {
+      var result = "error"
+      try {
+        if (uri == null || !ok) {
+          sound?.finish(null,null)
+          error("Video unavailable")
+        }
+        val withAudio = sound != null && runCatching {
+          requireNotNull(contentResolver.openFileDescriptor(uri,"rw")).use {
+            sound.finish(movie,it.fileDescriptor)
+          }
+        }.isSuccess
+        if (!withAudio) requireNotNull(contentResolver.openOutputStream(uri,"wt")).use { out ->
+          movie.inputStream().use { it.copyTo(out) }
+        }
+        check(contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING,0) },null,null)>0)
+        result = if(withAudio) "saved" else "savedSilent"
+      } catch (_:Exception) {
+        if(uri!=null) runCatching { contentResolver.delete(uri,null,null) }
+      } finally {
+        movie.delete()
+        Handler(Looper.getMainLooper()).post { notifyUI?.invoke(result) }
+      }
     }
-    notifyUI?.invoke(if(ok) "saved" else "error")
     super.onDestroy()
   }
 }

@@ -352,6 +352,21 @@ export default function GameScene(props: Props) {
     try {
       const r = renderer(gl, props.level, g);
       s.dispose = r.dispose;
+      // Present a full surface immediately, before the first animation callback.
+      r.draw(
+        s.aim,
+        s.angle,
+        s.zoom,
+        s.q,
+        0,
+        false,
+        s.pitch,
+        s.focusX,
+        s.focusY,
+        s.height,
+      );
+      s.grip = r.grip;
+      gl.endFrameEXP();
       let lastArmor = -Infinity;
       let honk = 1.1;
       let prev = 0,
@@ -379,7 +394,7 @@ export default function GameScene(props: Props) {
         const interval = 1000 / opts.fps;
         due = (due && now - due < interval ? due : now) + interval;
         if (!since) since = now;
-        if (opts.counter) frames++;
+        else if (opts.counter) frames++;
         if (opts.counter && now - since >= 750) {
           measure(Math.round((frames * 1000) / (now - since)));
           frames = 0;

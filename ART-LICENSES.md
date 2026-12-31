@@ -119,3 +119,9 @@ SOFTWARE.
 ## Political Race and Campaign
 
 The Lagos roads, city, people, campaign stops, vehicles, aircraft and cinematic shots in src/election/scene.ts, projects.ts and materials.ts are original procedural work for Happy Naija. They reuse the project's existing mesh profiles, lettering, fonts, audio and the five CC0 surface and sky assets credited above. No additional stock artwork, external photographs, character scans, branded vehicle models, runner-game assets or third-party packages are included.
+
+### Developer intro and mode covers
+
+- `assets/ui/thresherdevs-logo.png` from https://thresherdevs.com.ng/thresherdevs-logo.png is the developer’s brand mark, included at the developer’s request. No general redistribution licence is asserted for the mark.
+- Bricolage Grotesque from https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque is bundled as a static 800 weight instance. SIL Open Font License 1.1 is included in assets/fonts/Bricolage-OFL.txt.
+- Mode covers 0 through 4 are captures of the game's own 3D scenes.

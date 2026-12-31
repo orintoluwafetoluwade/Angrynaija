@@ -81,10 +81,23 @@ export function Avatar({
         last = ref.current;
         b.reset();
         const t = (Date.now() - born) / 1000;
+        const enter = trophy ? Math.min(1, Math.max(0, (t - 1.22) / 1.42)) : 1;
+        const blend = enter * enter * (3 - 2 * enter);
+        if (trophy) {
+          const angle = (1 - blend) * (0.88 * Math.cos(t * 1.35));
+          cam.position.set(
+            0.26 * blend + 5 * Math.sin(angle),
+            1.31 + 0.56 * (1 - blend),
+            5 * Math.cos(angle),
+          );
+          cam.lookAt(0.26 * blend, 1.25 + 0.16 * (1 - blend), 0);
+          cam.zoom = 1.78 - 0.96 * blend;
+          cam.updateProjectionMatrix();
+        }
         person(
           b.draw,
           3,
-          0,
+          -3.3 * (1 - blend),
           t,
           0,
           true,

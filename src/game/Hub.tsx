@@ -65,6 +65,7 @@ export function Modes({
   );
 }
 export function Stops({
+  settings,
   mode,
   choose,
   stars,
@@ -75,6 +76,7 @@ export function Stops({
   mode: Mode;
   choose: (m: Mode) => void;
   stars: Record<number, number>;
+  settings: () => void;
   unlocked: number;
   home: () => void;
   open: (id: number) => void;
@@ -85,7 +87,7 @@ export function Stops({
       <View style={{ ...line, justifyContent: "space-between" }}>
         {button("‹ Home", home, "white", 14)}
         <Modes mode={mode} choose={choose} />
-        <Text style={letter(15, "white")}>{Object.keys(stars).length}/10</Text>
+        {button("Settings", settings, blue, 13)}
       </View>
       <Text style={letter(20, "white")}>
         {mode === "Story"
@@ -345,7 +347,12 @@ export function Settings({
               ))}
           </View>
           <Text style={letter(12)}>
-            FPS is capped by your display and device. REC saves silent video.
+            FPS is capped by your display and device.{" "}
+            {native
+              ? native.supportsAudio?.()
+                ? "Allow audio to record game sound."
+                : "Install the latest APK for REC audio."
+              : "Share tab audio to include game sound."}
           </Text>
           <View style={{ ...line, flexWrap: "wrap" }}>
             {(["counter", "vibrate", "music", "sound"] as const).map((k, i) => (

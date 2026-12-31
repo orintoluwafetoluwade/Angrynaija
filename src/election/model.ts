@@ -232,8 +232,25 @@ function contestant(c: Candidate, id: number, race: boolean) {
   };
 }
 export type Actor = ReturnType<typeof contestant>;
+export const difficulties = [
+  "Very easy",
+  "Easy",
+  "Medium",
+  "Hard",
+  "Very hard",
+];
+export function archDistance(z: number) {
+  return Math.min(
+    Math.abs(finish - z),
+    Math.abs(19 + 200 * clamp(Math.round((z - 19) / 200), 0, 5) - z),
+  );
+}
 export function heightOf(a: Actor) {
-  if (a.lift > 0) return 4.7 * Math.min(1, a.lift * 2, (8 - a.lift) * 2);
+  if (a.lift > 0) {
+    const rise = clamp((18 - archDistance(a.z)) / 15, 0, 1);
+    const flight = Math.min(1, a.lift * 2, (8 - a.lift) * 2);
+    return (4.7 + 3.4 * rise * rise * (3 - 2 * rise)) * flight;
+  }
   if (a.ride > 0) return 0.42;
   return a.air > 0 ? 2.1 * Math.sin((Math.PI * a.air) / 0.96) : 0;
 }
@@ -248,6 +265,13 @@ const timers = [
   "stun",
 ] as const;
 export class Round {
+  intensity = 2;
+  get botFactor() {
+    return [0.65, 0.82, 1, 1.12, 1.26][this.intensity];
+  }
+  view = 0;
+  yaw = 0;
+  tilt = 0;
   phase: Phase = "ready";
   actors: Actor[];
   player: Actor;
@@ -459,6 +483,19 @@ export class Round {
   }
   private run(a: Actor, dt: number) {
     if (a.dead || a.time) return;
+    // Hold altitude through the landing corridor when a gate or arch blocks it.
+    if (
+      a.lift > 0 &&
+      a.lift <= 0.52 &&
+      (archDistance(a.z) < 13 ||
+        this.track.gates.some(
+          (b) =>
+            b.z > a.z - 4 &&
+            b.z < a.z + 11 &&
+            Math.abs(a.x - b.x) < b.w / 2 + 0.4,
+        ))
+    )
+      a.lift = 0.54;
     const riding = a.ride > 0;
     for (const t of timers) a[t] = Math.max(0, a[t] - dt);
     if (riding && !a.ride) {
@@ -476,6 +513,7 @@ export class Round {
       progress = a.z / finish,
       v =
         (a.pace + progress * 3.2) *
+        (me ? 1 : this.botFactor) *
         (a.ride ? 1.69 : a.lift ? 1.38 : a.boost ? 1.4 : 1);
     if (!me && !a.ride) {
       if (a.z < 3) a.dx = a.x;
@@ -559,7 +597,10 @@ export class Round {
         }
         if (b.kind === 0) a.shield = 1;
         if (b.kind === 1) a.boost = 5;
-        if (b.kind === 2) a.lift = 8;
+        if (b.kind === 2 && !a.lift && !a.ride) {
+          a.lift = 8;
+          a.air = a.slide = 0;
+        }
         if (b.kind === 3) a.magnet = 10;
         this.tell(bonuses[b.kind] + "!");
       }
@@ -708,8 +749,10 @@ export class Round {
       }
       return;
     }
-    let x = this.stick.x,
-      z = this.stick.z;
+    const cos = Math.cos(this.yaw),
+      sin = Math.sin(this.yaw);
+    let x = this.stick.x * cos - this.stick.z * sin,
+      z = this.stick.z * cos + this.stick.x * sin;
     if (!me) {
       if (a.task < 0) {
         const dest = city
@@ -728,7 +771,9 @@ export class Round {
       if (Math.abs(x) < 0.3 && Math.abs(z) < 0.3) {
         a.x = s.x;
         a.z = s.z;
-        a.wait = jobs[s.kind][4] + 4.3 + a.id * 0.44 + (s.kind === 2 ? 5 : 0);
+        a.wait =
+          (jobs[s.kind][4] + 4.3 + a.id * 0.44 + (s.kind === 2 ? 5 : 0)) /
+          this.botFactor;
         return;
       }
       if (Math.abs(x) > 0.3) {
@@ -740,11 +785,12 @@ export class Round {
       }
     }
     const driving = me && this.passenger >= 0;
-    const v = driving ? 18 : me ? 8.4 : 6.7;
+    const v = driving ? 18 : me ? 8.4 : 6.7 * this.botFactor;
     const oldX = a.x,
       oldZ = a.z;
-    const nx = a.x + v * x * dt,
-      nz = a.z + v * z * dt;
+    const stride = me ? v * dt : Math.min(v * dt, distance(a, city[a.task]));
+    const nx = a.x + stride * x,
+      nz = a.z + stride * z;
     if (onStreet(nx, a.z, driving ? 2 : 0)) a.x = nx;
     if (onStreet(a.x, nz, driving ? 2 : 0)) a.z = nz;
     if (driving) {

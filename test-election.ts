@@ -306,3 +306,24 @@ const idle = start("Campaign", "Lagos");
 idle.step(105.2);
 check(idle.ranks()[0] !== idle.player, "Idle player loses");
 console.log("Election checks passed");
+let previous = -Infinity;
+for (let i = 0; i < 5; i++) {
+  const run = start();
+  run.intensity = i;
+  run.step(0.55);
+  check(run.actors[1].z > previous, "Bot speed rises with difficulty");
+  previous = run.actors[1].z;
+}
+const orbit = start("Campaign");
+orbit.yaw = Math.PI / 2;
+orbit.stick.z = 1;
+orbit.step(0.25);
+check(
+  orbit.player.x < -1 && Math.abs(orbit.player.z + 3) < 0.01,
+  "Camera-relative joystick",
+);
+const flight = start();
+flight.player.z = 218;
+flight.player.lift = 0.51;
+flight.step(0.1);
+check(heightOf(flight.player) > 7, "No landing through an overhead sign");

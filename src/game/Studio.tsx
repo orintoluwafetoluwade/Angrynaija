@@ -155,6 +155,52 @@ export function Palette({
     </View>
   );
 }
+const designs = [
+  "Emerald",
+  "Sunrise",
+  "Zobo",
+  "Ice",
+  "Onyx",
+  "Coral",
+  "Lagoon",
+  "Honey",
+  "Indigo",
+  "Lime",
+  "Scarlet",
+  "Pearl",
+].map((name, i) => ({
+  name,
+  color: [
+    "#009461",
+    "#ff6022",
+    "#970950",
+    "#52c8ff",
+    "#182437",
+    "#ff637d",
+    "#106dec",
+    "#ffd433",
+    "#7030cc",
+    "#9add23",
+    "#ed1938",
+    "#f6fcff",
+  ][i],
+  trim: [
+    "#ffffff",
+    "#ffe133",
+    "#fec1ff",
+    "#092744",
+    "#ffcf44",
+    "#792441",
+    "#70ffe8",
+    "#392353",
+    "#ff9748",
+    "#183a22",
+    "#f9f0d7",
+    "#1747d8",
+  ][i],
+  pattern: i % 3,
+  shape: Math.floor(i / 3) % 2,
+}));
 export function BallLab({
   ball,
   save,
@@ -235,6 +281,64 @@ export function BallLab({
           backgroundColor: "#fff7df",
         }}
       >
+        <Text style={letter(17)}>Choose a design or mix your own</Text>
+        <View style={row}>
+          {designs.map(({ name, ...d }) => (
+            <Tap
+              key={name}
+              accessibilityLabel={name}
+              onPress={() => set(d)}
+              style={{
+                padding: 4,
+                width: 70,
+                borderRadius: 16,
+                backgroundColor: b.color === d.color ? gold : "white",
+              }}
+            >
+              <View
+                style={{
+                  width: 40,
+                  height: d.shape ? 31 : 40,
+                  backgroundColor: d.color,
+                  borderRadius: 25,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  gap: 4,
+                  transform: [{ rotate: "-25deg" }],
+                }}
+              >
+                {d.pattern === 2 ? (
+                  <View style={{ flexDirection: "row", gap: 4 }}>
+                    {[0, 1, 2].map((i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: d.trim,
+                        }}
+                      />
+                    ))}
+                  </View>
+                ) : (
+                  Array.from({ length: d.pattern + 1 }, (_, i) => (
+                    <View
+                      key={i}
+                      style={{
+                        backgroundColor: d.trim,
+                        width: 44,
+                        height: d.pattern ? 4 : 10,
+                      }}
+                    />
+                  ))
+                )}
+              </View>
+              <Text style={letter(12)}>{name}</Text>
+            </Tap>
+          ))}
+        </View>
         {[
           ["Round", "Oval", "Cube"],
           ["Stripe", "Twin", "Dots", "Orbit"],

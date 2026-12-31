@@ -65,22 +65,20 @@ export function prize(scene: T.Scene, rank: number) {
   scene.add(root);
   return {
     move(time: number, hand: T.Vector3) {
-      const u = Math.min(1, time / 2.2),
+      const u = Math.min(1, Math.max(0, time - 1.48) / 1.24),
         v = 1 - (1 - u) ** 3;
-      root.rotation.y = 4 * Math.PI * v + 0.13 * Math.sin(time * 3);
+      root.rotation.y =
+        2 * Math.PI * Math.min(1, time / 1.48) +
+        2 * Math.PI * v +
+        0.13 * Math.sin(time * 3);
       root.rotation.z = 0.22 * Math.sin(5 * Math.PI * u) * (1 - u);
+      const f = u * u * (3 - 2 * u);
       root.position.set(
-        hand.x * v,
-        hand.y +
-          0.035 +
-          1.24 * (1 - u) +
-          0.27 * Math.abs(Math.sin(3 * Math.PI * u)) * (1 - u),
-        hand.z + 0.1,
+        hand.x * f,
+        1.03 * (1 - f) + (hand.y + 0.035) * f + 0.24 * Math.sin(f * Math.PI),
+        (hand.z + 0.1) * f,
       );
-      root.scale.setScalar(
-        (0.54 + rank * 0.11) *
-          (1 + 0.65 * (1 - v) + 0.14 * Math.sin(4 * Math.PI * u) * (1 - u)),
-      );
+      root.scale.setScalar(1.18 * (1 - f) + (0.54 + rank * 0.11) * f);
     },
     dispose() {
       root.children.forEach((x) => (x as T.Mesh).geometry.dispose());

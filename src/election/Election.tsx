@@ -20,6 +20,7 @@ import { Record } from "../game/Record";
 import type { Options } from "../game/festival";
 import {
   Round,
+  difficulties,
   states,
   Mode,
   Wallet,
@@ -82,6 +83,7 @@ export default function Election(props: Props) {
     [selecting, select] = useState(false),
     [choice, pick] = useState(0),
     [personal, toggle] = useState(false);
+  const [difficulty, difficultySet] = useState(2);
   const [round, set] = useState<Round>(),
     [serial, reload] = useState(0);
   const roster = slate(office ?? "", personal ? props.custom : undefined);
@@ -89,7 +91,10 @@ export default function Election(props: Props) {
   function launch() {
     const wallet = round?.wallet || props.wallet;
     set(
-      new Round(props.mode, office ?? "", roster, choice, wallet, props.save),
+      Object.assign(
+        new Round(props.mode, office ?? "", roster, choice, wallet, props.save),
+        { intensity: difficulty },
+      ),
     );
     reload((i) => i + 1);
   }
@@ -100,6 +105,7 @@ export default function Election(props: Props) {
         key={serial}
         {...props}
         g={round}
+        changeDifficulty={difficultySet}
         again={launch}
         leave={() => set(undefined)}
       />
@@ -117,7 +123,11 @@ export default function Election(props: Props) {
   return (
     <View style={{ flex: 1, paddingHorizontal: 14, paddingVertical: 7 }}>
       <View style={{ ...line, justifyContent: "space-between" }}>
-        {button("‹ Back", back, "white", 15)}
+        <View style={line}>
+          {button("‹ Back", back, "white", 15)}
+          {(office !== null || selecting) &&
+            button("Home", props.home, mint, 13)}
+        </View>
         <Text style={letter(small ? 23 : 29, "white")}>{props.mode}</Text>
         <Chip value={props.wallet.coins + " coins"} color={gold} />
       </View>
@@ -438,7 +448,13 @@ function Play({
   blocking,
   sound,
   again,
-}: Props & { g: Round; again: () => void; leave: () => void }) {
+  changeDifficulty,
+}: Props & {
+  changeDifficulty: (i: number) => void;
+  g: Round;
+  again: () => void;
+  leave: () => void;
+}) {
   const [menu, change] = useState<Overlay>(""),
     [, paint] = useState(0),
     frame = useRef(0),
@@ -477,6 +493,22 @@ function Play({
       }
     } else stick(dx, dy);
   }
+  const orbit = React.useMemo(() => {
+    let yaw = 0,
+      tilt = 0;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        yaw = g.yaw;
+        tilt = g.tilt;
+      },
+      onPanResponderMove: (_, d) => {
+        g.yaw = yaw + (d.dx * 6.28) / w;
+        g.tilt = clamp(tilt + d.dy / h, -0.28, 0.48);
+      },
+    });
+  }, [g, w, h]);
   const pan = React.useMemo(
     () =>
       PanResponder.create({
@@ -574,6 +606,7 @@ function Play({
       frame.current = requestAnimationFrame(loop);
       const { menu, blocking, options, sound } = ref.current;
       if (blocking || menu) {
+        stamp = draws = 0;
         last = ms;
         rest = false;
         return;
@@ -589,6 +622,7 @@ function Play({
         if (g.phase === "out") sound("bump");
         if (g.phase === "results") sound("clear");
         ui = 0;
+        stamp = draws = 0;
         prev = g.phase;
       }
       if (g.ping !== ping) {
@@ -598,7 +632,10 @@ function Play({
       }
       scene.draw(g, options.quality);
       gl.endFrameEXP();
-      draws++;
+      if (!stamp || prev !== g.phase || ms - stamp > 2000) {
+        stamp = ms;
+        draws = 0;
+      } else draws++;
       if (ms - stamp >= 1000) {
         fps.current = Math.round((draws * 1000) / (ms - stamp));
         stamp = ms;
@@ -700,6 +737,12 @@ function Play({
       <GLView style={StyleSheet.absoluteFill} onContextCreate={setup} />
       {g.phase === "play" && (
         <>
+          {!g.race && (
+            <View
+              {...orbit.panHandlers}
+              style={[StyleSheet.absoluteFill, { touchAction: "none" } as any]}
+            />
+          )}
           {g.race && (
             <View
               {...pan.panHandlers}
@@ -762,7 +805,7 @@ function Play({
               ) : (
                 button(funds + "  +", () => open("wallet"), gold, 13)
               )}
-              {!slim && <Record say={(m) => g.tell(m)} />}
+              <Record say={(m) => g.tell(m)} />
               {button("Pause", () => open("pause"), "white", 14)}
             </View>
           </View>
@@ -827,6 +870,18 @@ function Play({
                 >
                   CITY MAP
                 </Text>
+              </View>
+              <View style={{ position: "absolute", top: 63, left: 9 }}>
+                {button(
+                  ["Follow", "Top", "POV"][g.view] + " ↻",
+                  () => {
+                    g.view = (g.view + 1) % 3;
+                    g.tilt = 0;
+                    redraw();
+                  },
+                  mint,
+                  13,
+                )}
               </View>
               <View
                 {...pan.panHandlers}
@@ -1049,6 +1104,7 @@ function Play({
             ]}
           />
           <View style={{ position: "absolute", right: 10, top: 6 }}>
+            {button("Home", home, mint, 13)}
             {button("Skip to swearing in", () => g.enter("oath"), ice, 13)}
           </View>
         </>
@@ -1170,6 +1226,14 @@ function Play({
                   <Text style={letter(16, emerald)}>
                     {a.name} • {office}
                   </Text>
+                  <Intensity
+                    value={g.intensity}
+                    change={(i) => {
+                      g.intensity = i;
+                      changeDifficulty(i);
+                      redraw();
+                    }}
+                  />
                   {(g.race
                     ? [
                         "Drag to steer freely. Swipe up to jump or down to slide.",
@@ -1178,7 +1242,7 @@ function Play({
                         "200 m clean earns 5 coins. A full trail adds 2.",
                       ]
                     : [
-                        "Drag the joystick to walk. Tap the map to choose a stop.",
+                        "Joystick to move • Drag to look • Tap Follow to switch views",
                         "Accept, skip or walk past any stop. You can return later.",
                         "Earn 6 coins for every three different services.",
                         Math.round(g.timer) +
@@ -1192,6 +1256,7 @@ function Play({
                     </Text>
                   ))}
                   <View style={line}>
+                    {button("Home", home, mint, 13)}
                     {button("Back", leave, lilac, 14)}
                     {g.race
                       ? button(
@@ -1223,6 +1288,7 @@ function Play({
                   </Text>
                   <View style={line}>
                     {button("Candidates", leave, lilac, 14)}
+                    {button("Home", home, mint, 13)}
                     {button("Try again", again, blue, 15)}
                     {button(
                       g.wallet.keys
@@ -1253,8 +1319,7 @@ function Play({
                     {button("Home", home, lilac, 14)}
                     {button("Candidates", leave, blue, 14)}
                     {button("Replay", again, mint, 14)}
-                    {!g.race &&
-                      pos === 1 &&
+                    {pos === 1 &&
                       button(
                         "Swearing in",
                         () => {
@@ -1286,6 +1351,108 @@ function Play({
           </Pop>
         </View>
       )}
+    </View>
+  );
+}
+
+function Intensity({
+  value,
+  change,
+}: {
+  value: number;
+  change: (i: number) => void;
+}) {
+  const latest = useRef(change);
+  latest.current = change;
+  const width = useRef(1);
+  const pan = React.useMemo(() => {
+    const slide = (e: any) =>
+      latest.current(
+        clamp(
+          Math.round((e.nativeEvent.locationX / width.current) * 5 - 0.5),
+          0,
+          4,
+        ),
+      );
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderMove: slide,
+      onPanResponderGrant: slide,
+      onPanResponderTerminationRequest: () => false,
+    });
+  }, []);
+  return (
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Bot intensity"
+      accessibilityValue={{
+        min: 0,
+        max: 4,
+        now: value,
+        text: difficulties[value],
+      }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(e) =>
+        change(
+          clamp(
+            value + (e.nativeEvent.actionName === "increment" ? 1 : -1),
+            0,
+            4,
+          ),
+        )
+      }
+      {...pan.panHandlers}
+      onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
+      style={
+        {
+          width: "96%",
+          height: 53,
+          justifyContent: "center",
+          backgroundColor: dark,
+          borderRadius: 19,
+          touchAction: "none",
+        } as any
+      }
+    >
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 15,
+          left: "10%",
+          right: "10%",
+          height: 3,
+          backgroundColor: "#628697",
+        }}
+      />
+      <View pointerEvents="none" style={{ flexDirection: "row" }}>
+        {difficulties.map((label, i) => (
+          <View
+            key={label}
+            style={{ width: "20%", alignItems: "center", gap: 4 }}
+          >
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 12,
+                backgroundColor: i <= value ? gold : "#628697",
+                borderColor: "white",
+                borderWidth: i === value ? 3 : 0,
+              }}
+            />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={letter(12, i === value ? gold : ice)}
+            >
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

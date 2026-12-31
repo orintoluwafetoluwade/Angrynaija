@@ -1,3 +1,4 @@
+import { Gateway, StudioIntro } from "./src/game/Gateway";
 import Election from "./src/election/Election";
 import type { Mode as ElectionMode } from "./src/election/model";
 import {
@@ -84,6 +85,7 @@ import { useAudioPlayer, setAudioModeAsync } from "expo-audio";
 import GameScene from "./src/game/GameScene";
 
 type Save = {
+  lastGift?: number;
   funds: number;
   keys: number;
   prefs: typeof defaults;
@@ -128,7 +130,15 @@ function GameApp() {
   const [save, setSave] = useState<Save>(initial),
     [ready, setReady] = useState(false),
     [screen, setScreen] = useState<
-      "story" | "build" | "pick" | "home" | "levels" | "game" | "result" | "lab"
+      | "modes"
+      | "story"
+      | "build"
+      | "pick"
+      | "home"
+      | "levels"
+      | "game"
+      | "result"
+      | "lab"
     >("home"),
     [levelId, setLevelId] = useState(1),
     [won, setWon] = useState(false),
@@ -142,6 +152,9 @@ function GameApp() {
       shotsLeft: number;
       badges: string[];
     } | null>(null);
+  const [intro, setIntro] = useState(true),
+    [shop, openShop] = useState(false),
+    [index, setIndex] = useState(0);
   const [election, setElection] = useState<ElectionMode>();
   const [mode, choose] = useState<Mode>("Story"),
     [settings, configure] = useState(false),
@@ -152,7 +165,11 @@ function GameApp() {
     [note, notify] = useState(""),
     [track, setTrack] = useState(0);
   const update = (p: Partial<typeof defaults>) =>
-    setSave((old) => ({ ...old, prefs: { ...old.prefs, ...p } }));
+    setSave((old) => ({
+      ...old,
+      fpsChoice: p.counter ?? old.prefs.counter,
+      prefs: { ...old.prefs, ...p },
+    }));
   const musicEnabled = save.prefs.music,
     soundEnabled = save.prefs.sound;
   const active = React.useMemo(() => stageFor(mode, levelId), [mode, levelId]);
@@ -271,6 +288,11 @@ function GameApp() {
           setSave({
             ...initial,
             ...parsed,
+            prefs: {
+              ...defaults,
+              ...parsed.prefs,
+              counter: parsed.fpsChoice ?? true,
+            },
             coins: parsed.coins || 0,
             cleared: parsed.cleared || [],
             badges: parsed.badges || [],
@@ -376,6 +398,7 @@ function GameApp() {
     }));
   };
   const [loaded, fontError] = useFonts({
+    Bricolage: require("./assets/fonts/Bricolage.ttf"),
     Fredoka: require("./assets/fonts/Fredoka.ttf"),
     Lexend: require("./assets/fonts/Lexend.ttf"),
   });
@@ -388,13 +411,19 @@ function GameApp() {
 
   const home = () => {
     setPaused(false);
-    setScreen("home");
+    setElection(undefined);
+    configure(false);
+    openShop(false);
+    cabinet(false);
+    setScreen("modes");
   };
   const sound = () => {
     update({ music: !musicEnabled });
   };
   const stage = (n: number) => String(n).padStart(2, "0");
   if (!ready || (!loaded && !fontError)) return <View style={styles.root} />;
+  if (intro) return <StudioIntro done={() => setIntro(false)} />;
+  const Frame = screen === "game" || election ? React.Fragment : Entrance;
   return (
     <View style={styles.root}>
       <StatusBar hidden />
@@ -402,10 +431,13 @@ function GameApp() {
       <View
         style={{
           flex: 1,
-          paddingRight: screen === "game" || screen === "home" ? 0 : 60,
+          paddingRight:
+            !election && ["modes", "levels", "result"].includes(screen)
+              ? 60
+              : 0,
         }}
       >
-        <Entrance key={election || screen}>
+        <Frame key={election || screen}>
           {election ? (
             <Election
               mode={election}
@@ -436,15 +468,6 @@ function GameApp() {
             <>
               {screen === "home" && (
                 <>
-                  <View
-                    style={[
-                      styles.row,
-                      { position: "absolute", top: 6, right: 64, zIndex: 2 },
-                    ]}
-                  >
-                    <Modes mode={mode} choose={choose} />
-                    {button("Settings", () => configure(true), "white", 14)}
-                  </View>
                   <View style={[styles.row, { flex: 1, gap: 0 }]}>
                     <View
                       style={{
@@ -456,17 +479,10 @@ function GameApp() {
                       <Pop>
                         <Wordmark size={Math.min(w * 0.102, 81 * t)} />
                       </Pop>
-                      <Text style={letter(Math.min(19, 17 * t), "white")}>
-                        {classic
-                          ? "The Missing Golden Spoon"
-                          : mode === "Time Trials"
-                            ? "The Missing Drum"
-                            : "Blast Run • Explosive shots"}
-                      </Text>
                       <Pop delay={90}>
                         <Tap
                           accessibilityLabel="Play"
-                          onPress={() => chapter(unlocked)}
+                          onPress={home}
                           style={{
                             width: Math.min(w * 0.405, h * 0.82),
                             height: Math.max(49, 54 * t),
@@ -479,87 +495,64 @@ function GameApp() {
                         >
                           <View style={styles.row}>
                             <Mark name="play" color="#00683c" />
-                            <Text style={letter(23, "#00683c")}>Play now</Text>
+                            <Text style={letter(23, "#00683c")}>Play Now</Text>
                           </View>
                         </Tap>
                       </Pop>
-                      <Pop delay={165} style={styles.row}>
-                        {["Levels", "Ball lab"].map((title, i) => (
-                          <Tap
-                            key={title}
-                            onPress={() => setScreen(i ? "lab" : "levels")}
-                            style={{
-                              backgroundColor: i ? "#bb1663" : "#2635bc",
-                              borderBottomWidth: 3,
-                              borderColor: "#00000033",
-                              borderRadius: 60,
-                              width: Math.min(w * 0.405, h * 0.82) / 2 - 4,
-                              height: 48,
-                              justifyContent: "center",
-                            }}
-                          >
-                            <View style={styles.row}>
-                              <Image
-                                accessible={false}
-                                source={
-                                  i
-                                    ? require("./assets/ui/ball.png")
-                                    : require("./assets/ui/levels.png")
-                                }
-                                style={{ width: 21, height: 21 }}
-                              />
-                              <Text
-                                style={letter(Math.min(18, w * 0.022), "white")}
-                              >
-                                {title}
-                              </Text>
-                            </View>{" "}
-                          </Tap>
-                        ))}
+                      <Pop delay={165} style={line}>
+                        {button("Settings", () => configure(true), blue, 16)}
+                        {button("Top Up", () => openShop(true), gold, 16)}
                       </Pop>
                     </View>
-                    <View
-                      style={{
-                        width: w * 0.51,
-                        alignItems: "center",
-                        paddingTop: h * 0.13,
-                      }}
-                    >
-                      <Express width={Math.min(w * 0.46, h * 0.735)} />
-                      <Pop delay={170} style={{ ...styles.row, gap: 6 }}>
-                        {(["Political Race", "Campaign"] as const).map(
-                          (title, i) => (
-                            <Tap
-                              key={title}
-                              onPress={() => setElection(title)}
-                              style={{
-                                height: 48,
-                                borderRadius: 26,
-                                width: Math.min(w * 0.218, 180),
-                                backgroundColor: i ? mint : gold,
-                                justifyContent: "center",
-                                borderBottomWidth: 4,
-                                borderColor: "#0002",
-                              }}
-                            >
-                              <Text
-                                style={letter(
-                                  Math.min(w * 0.02, 17),
-                                  "#092941",
-                                )}
-                              >
-                                {title}
-                              </Text>
-                            </Tap>
-                          ),
-                        )}
-                      </Pop>
+                    <View style={{ width: w * 0.5, alignItems: "center" }}>
+                      <Express width={Math.min(w * 0.45, h * 0.855)} />
+                      {[
+                        require("./assets/ui/cup.png"),
+                        require("./assets/ui/pad.png"),
+                        require("./assets/ui/bolt.png"),
+                      ].map((img, i) => (
+                        <Pop
+                          key={i}
+                          delay={240 + i * 85}
+                          style={{
+                            position: "absolute",
+                            left: w * [0.028, 0.38, 0.225][i],
+                            top: h * [0.07, 0.58, 0.001][i],
+                            transform: [{ rotate: (i % 2 ? 16 : -18) + "deg" }],
+                          }}
+                        >
+                          <Image
+                            source={img}
+                            style={{ width: h * 0.14, height: h * 0.14 }}
+                          />
+                        </Pop>
+                      ))}
                     </View>
                   </View>
                 </>
               )}
+              {screen === "modes" && (
+                <Gateway
+                  coins={save.coins}
+                  index={index}
+                  setIndex={setIndex}
+                  back={() => setScreen("home")}
+                  settings={() => configure(true)}
+                  shop={() => openShop(true)}
+                  lab={() => setScreen("lab")}
+                  launch={(m) => {
+                    if (m === "Political Race" || m === "Campaign")
+                      setElection(m);
+                    else {
+                      choose(m);
+                      setScreen("levels");
+                    }
+                  }}
+                />
+              )}
               {screen === "levels" && (
                 <Stops
+                  settings={() => configure(true)}
                   mode={mode}
                   choose={choose}
                   stars={stars}
@@ -893,9 +886,9 @@ function GameApp() {
               )}
             </>
           )}
-        </Entrance>
+        </Frame>
       </View>
-      {!election && screen !== "game" && (
+      {!election && ["modes", "levels", "result"].includes(screen) && (
         <Tap
           accessibilityLabel="Trophy room"
           onPress={() => cabinet(true)}
@@ -936,7 +929,7 @@ function GameApp() {
       )}
       {!election &&
         pending.length > 0 &&
-        (screen === "result" || screen === "home") &&
+        ["result", "levels", "modes"].includes(screen) &&
         !room && (
           <Pop
             delay={screen === "result" ? 1250 : 300}
@@ -950,6 +943,74 @@ function GameApp() {
             )}
           </Pop>
         )}
+      {!election && ["lab", "build", "story", "result"].includes(screen) && (
+        <View style={{ position: "absolute", right: 6, bottom: 6 }}>
+          {button("Home", home, mint, 13)}
+        </View>
+      )}
+      {shop && (
+        <View style={veil}>
+          <Pop style={panel}>
+            <Text style={letter(24)}>Street shop</Text>
+            <Text style={letter(15)}>
+              {save.coins} coins • {save.keys} keys • ₦
+              {(save.funds * 1000).toLocaleString("en-US")}
+            </Text>
+            {button(
+              Date.now() - (save.lastGift ?? 0) < 86400000
+                ? "Daily coins claimed"
+                : "Collect 40 daily coins",
+              () =>
+                setSave((old) =>
+                  Date.now() - (old.lastGift ?? 0) < 86400000
+                    ? old
+                    : { ...old, lastGift: Date.now(), coins: old.coins + 40 },
+                ),
+              gold,
+              15,
+              Date.now() - (save.lastGift ?? 0) < 86400000,
+            )}
+            {button(
+              "Revival key • 20 coins",
+              () => {
+                if (save.coins < 20) return notify("Not enough coins");
+                setSave((o) =>
+                  o.coins < 20
+                    ? o
+                    : { ...o, coins: o.coins - 20, keys: o.keys + 1 },
+                );
+              },
+              blue,
+              15,
+            )}
+            {button(
+              "₦500,000 campaign cash • 30 coins",
+              () => {
+                if (save.coins < 30) return notify("Not enough coins");
+                setSave((o) =>
+                  o.coins < 30
+                    ? o
+                    : { ...o, coins: o.coins - 30, funds: o.funds + 500 },
+                );
+              },
+              mint,
+              15,
+            )}
+            <View style={line}>
+              {button(
+                "Ball lab",
+                () => {
+                  openShop(false);
+                  setScreen("lab");
+                },
+                lilac,
+                14,
+              )}
+              {button("Close", () => openShop(false), pink, 14)}
+            </View>
+          </Pop>
+        </View>
+      )}
       {!!note && (
         <View
           pointerEvents="none"
