@@ -151,17 +151,53 @@ for (const office of ["Lagos", ""]) {
   function visit(id: number) {
     const target = city[id],
       a = g.player;
-    for (let i = 0; i < 400; i++) {
-      const dx = target.x - a.x,
-        dz = target.z - a.z;
-      if (Math.hypot(dx, dz) < 0.51) break;
-      g.stick.x = Math.abs(dx) > 0.5 ? Math.sign(dx) : 0;
-      g.stick.z = g.stick.x ? 0 : Math.sign(dz);
-      g.step(0.04);
+    // Drive the straight bus route with the pedals. Approach each kiosk
+    // from the clear side of the junction, skirting solid stalls.
+    if (g.passenger === id) {
+      g.gas = true;
+      for (let i = 0; i < 250 && Math.abs(target.x - a.x) > 4; i++)
+        g.step(0.04);
+      g.gas = false;
+    } else {
+      const walkTo = (x: number, z: number) => {
+        for (let i = 0; i < 190; i++) {
+          const dx = x - a.x,
+            dz = z - a.z,
+            r = Math.hypot(dx, dz);
+          if (r < 0.23) break;
+          g.stick = { x: dx / r, z: dz / r };
+          g.step(0.04);
+        }
+      };
+      if (Math.abs(a.z - target.z) > 10) {
+        const side = target.x - 3.76;
+        walkTo(side, a.z);
+        walkTo(side, a.z + Math.sign(target.z - a.z) * 7);
+        walkTo(
+          target.x,
+          Math.round(a.z / 40) * 40 + Math.sign(target.z - a.z) * 10,
+        );
+        walkTo(target.x, target.z - Math.sign(target.z - a.z) * 10);
+        walkTo(side, target.z - Math.sign(target.z - a.z) * 7);
+        walkTo(side, target.z);
+      }
+      walkTo(target.x, target.z);
     }
     g.stick = { x: 0, z: 0 };
     if (g.passenger === id) g.act();
-    check(g.nearby()?.id === id, "Reach " + id);
+    check(
+      g.nearby()?.id === id,
+      "Reach " +
+        id +
+        " at " +
+        a.x +
+        "," +
+        a.z +
+        " t=" +
+        g.clock +
+        " speed=" +
+        g.speed,
+    );
     g.act();
     g.step(jobs[target.kind][4] + 0.1);
     check(a.done.has(id), "Serve " + id);
@@ -305,7 +341,7 @@ for (const region of ["", ...states]) {
 const idle = start("Campaign", "Lagos");
 idle.step(105.2);
 check(idle.ranks()[0] !== idle.player, "Idle player loses");
-console.log("Election checks passed");
+
 let previous = -Infinity;
 for (let i = 0; i < 5; i++) {
   const run = start();
@@ -327,3 +363,78 @@ flight.player.z = 218;
 flight.player.lift = 0.51;
 flight.step(0.1);
 check(heightOf(flight.player) > 7, "No landing through an overhead sign");
+const drive = start("Campaign");
+drive.player.x = 3.85;
+drive.player.z = -5.35;
+drive.board();
+check(drive.driving && drive.kind === 0, "Board nearby sedan");
+drive.gas = true;
+drive.step(0.85);
+check(drive.speed > 7 && drive.player.z > -6, "Accelerate");
+drive.brake = true;
+drive.gas = false;
+drive.step(0.42);
+check(drive.speed === 0, "Brake to a stop before reversing");
+drive.step(0.65);
+check(drive.speed < 0, "Hold brake to reverse");
+drive.brake = false;
+drive.step(1.6);
+drive.leave();
+check(!drive.driving, "Exit while stopped");
+const walking = start("Campaign");
+walking.stick.z = 1;
+walking.step(1.6);
+check(walking.player.z < 2.4 && walking.player.z > 1.9, "Solid market counter");
+const angled = start("Campaign");
+angled.stick = { x: 0.361, z: -0.79 };
+angled.step(0.55);
+check(
+  Math.abs(angled.player.heading - Math.atan2(-0.361, -0.79)) < 0.01,
+  "Analog heading",
+);
+const steering = approach(5);
+steering.step(0.4);
+steering.steer = 3.5;
+steering.step(0.3);
+check(steering.player.x > 2.5, "Steer during danfo ride");
+const fleetTest = start("Campaign");
+check(
+  new Set(fleetTest.cars.map((v) => v.kind)).size === 5,
+  "Full vehicle lineup",
+);
+const harbour = fleetTest.cars.find((v) => v.kind === 4)!;
+fleetTest.player.x = harbour.x;
+fleetTest.player.z = -126;
+const atDock = harbour.x;
+fleetTest.board();
+fleetTest.gas = true;
+fleetTest.step(0.4);
+check(
+  fleetTest.kind === 4 &&
+    fleetTest.player.x < atDock - 0.3 &&
+    fleetTest.speed > 0,
+  "Drive a boat",
+);
+const hazards = start();
+const speeds = hazards.track.gates.map((t) => t.speed ?? 0);
+check(
+  speeds.some((n) => n < 0) && speeds.some((n) => n > 0),
+  "Traffic both ways",
+);
+
+const impact = start("Campaign");
+impact.player.x = 3.85;
+impact.player.z = -5.35;
+impact.board();
+impact.cars.push({ x: 3.85, z: 0, kind: 0, angle: 0, paint: 0 });
+impact.gas = true;
+impact.step(1.8);
+check(
+  impact.player.z < -4.4 && impact.speed === 0,
+  "Vehicle bodies cannot overlap",
+);
+const traffic = approach(3);
+traffic.track.gates[0].speed = -7;
+traffic.step(0.28);
+check(traffic.phase === "out", "Head-on traffic hit");
+console.log("Election checks passed");

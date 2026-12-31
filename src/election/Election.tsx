@@ -1,3 +1,5 @@
+import { Driving } from "./Driving";
+import { types } from "./mobility";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   View,
@@ -41,6 +43,7 @@ const dark = "#092941",
   emerald = "#005c48";
 const accents = [mint, pink, blue, gold, lilac, "#ff996b"];
 type Props = {
+  trainingMusic: () => void;
   mode: Mode;
   wallet: Wallet;
   save: (w: Wallet) => void;
@@ -448,6 +451,7 @@ function Play({
   blocking,
   sound,
   again,
+  trainingMusic,
   changeDifficulty,
 }: Props & {
   changeDifficulty: (i: number) => void;
@@ -470,6 +474,7 @@ function Play({
   const a = g.player;
   function open(v: Overlay) {
     g.stick.x = g.stick.z = 0;
+    g.resetPedals();
     change(v);
   }
   function stick(dx: number, dy: number) {
@@ -552,6 +557,13 @@ function Play({
         return;
       if (e.type === "keydown") keys.add(e.key);
       else keys.delete(e.key);
+      if (g.driving) {
+        e.preventDefault();
+        g.gas = keys.has("ArrowUp");
+        g.brake = keys.has("ArrowDown");
+        g.turn = +keys.has("ArrowRight") - +keys.has("ArrowLeft");
+        return;
+      }
       if (!g.race) {
         stick(
           (+keys.has("ArrowRight") - +keys.has("ArrowLeft")) * 37,
@@ -650,12 +662,13 @@ function Play({
   }
   const pos = g.ranks().indexOf(a) + 1,
     near = g.nearby(),
+    parked = g.parked(),
     dest = g.focus(),
     job = jobs[dest.kind],
     pair = g.partner(dest.kind),
     stop = g.passenger >= 0,
     here = stop ? distance(a, dest) < 6 : !!near;
-  const heading = Math.atan2(dest.x - a.x, dest.z - a.z);
+  const heading = Math.atan2(dest.x - a.x, dest.z - a.z) + g.yaw;
   const next = g.track.gates.filter(
     (b) =>
       b.z > a.z - 1 && b.z - a.z < 41 && Math.abs(b.x - a.x) < b.w / 2 + 0.36,
@@ -671,7 +684,7 @@ function Play({
       "m"
     : "";
   const notice = a.ride
-    ? "Hold tight!"
+    ? "Swipe to steer the danfo"
     : a.lift
       ? "Sky Lift " + Math.ceil(a.lift) + "s"
       : a.immune
@@ -726,10 +739,10 @@ function Play({
       ))}
     </View>
   );
-  const fade = Math.min(
-    1,
-    Math.max(0, 1 - Math.min(g.stage % 3.5, 3.5 - (g.stage % 3.5)) / 0.38),
+  const edge = Math.min(
+    ...[0, 3.5, 7, 10.5, 12.25, 14].map((t) => Math.abs(g.stage - t)),
   );
+  const fade = 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, edge / 0.71));
   const money = "₦" + g.wallet.funds.toLocaleString("en-US") + ",000";
   const funds = g.wallet.funds ? money : "₦0";
   return (
@@ -773,7 +786,9 @@ function Play({
                 <Text style={letter(12, mint)}>
                   {g.race
                     ? Math.floor(a.z) + " / 1200 m"
-                    : a.points + " pts   •   " + Math.ceil(g.timer) + "s"}
+                    : g.training
+                      ? "Free drive"
+                      : a.points + " pts   •   " + Math.ceil(g.timer) + "s"}
                 </Text>
                 <View
                   style={{
@@ -883,51 +898,75 @@ function Play({
                   13,
                 )}
               </View>
-              <View
-                {...pan.panHandlers}
-                style={
-                  {
-                    position: "absolute",
-                    bottom: 13,
-                    left: 16,
-                    width: 118,
-                    height: 118,
-                    justifyContent: "center",
-                    alignItems: "center",
-                    borderRadius: 65,
-                    borderWidth: 3,
-                    borderColor: "#ffffffb0",
-                    backgroundColor: "#0820389c",
-                    touchAction: "none",
-                  } as any
-                }
-              >
+              {g.driving ? (
+                <Driving g={g} />
+              ) : (
                 <View
-                  pointerEvents="none"
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: 28,
-                    backgroundColor: mint,
-                    borderWidth: 4,
-                    borderColor: "white",
-                    transform: [
-                      { translateX: g.stick.x * 29 },
-                      { translateY: -g.stick.z * 29 },
-                    ],
-                  }}
-                />
-              </View>
+                  {...pan.panHandlers}
+                  style={
+                    {
+                      position: "absolute",
+                      bottom: 13,
+                      left: 16,
+                      width: 118,
+                      height: 118,
+                      justifyContent: "center",
+                      alignItems: "center",
+                      borderRadius: 65,
+                      borderWidth: 3,
+                      borderColor: "#ffffffb0",
+                      backgroundColor: "#0820389c",
+                      touchAction: "none",
+                    } as any
+                  }
+                >
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      width: 56,
+                      height: 56,
+                      borderRadius: 28,
+                      backgroundColor: mint,
+                      borderWidth: 4,
+                      borderColor: "white",
+                      transform: [
+                        { translateX: g.stick.x * 29 },
+                        { translateY: -g.stick.z * 29 },
+                      ],
+                    }}
+                  />
+                </View>
+              )}
               <View
                 style={{
                   position: "absolute",
-                  bottom: 12,
+                  bottom: g.driving ? 128 : 12,
                   right: 12,
                   gap: 4,
                   alignItems: "flex-end",
                 }}
               >
-                {a.wait > 0 ? (
+                {parked >= 0 &&
+                  button(
+                    "Drive " + types[g.cars[parked].kind],
+                    () => {
+                      g.board();
+                      redraw();
+                    },
+                    blue,
+                    15,
+                  )}
+                {g.vehicle >= 0 ? (
+                  button(
+                    "Exit vehicle",
+                    () => {
+                      g.leave();
+                      redraw();
+                    },
+                    gold,
+                    15,
+                  )
+                ) : a.wait > 0 ? (
                   <View style={{ ...pill, width: 206, gap: 7, padding: 12 }}>
                     <Text style={letter(14, ice)}>
                       {jobs[city[a.task].kind][0]}
@@ -999,7 +1038,7 @@ function Play({
                   </Pop>
                 ) : (
                   <>
-                    {!here && !a.done.has(dest.id) && (
+                    {!g.training && !here && !a.done.has(dest.id) && (
                       <View style={{ ...line, ...pill }}>
                         <Text
                           style={{
@@ -1269,6 +1308,17 @@ function Play({
                           13,
                         )
                       : button("Wallet", () => open("wallet"), blue, 14)}
+                    {!g.race &&
+                      button(
+                        "Training",
+                        () => {
+                          g.practice();
+                          trainingMusic();
+                          redraw();
+                        },
+                        mint,
+                        13,
+                      )}
                     {button(
                       g.race ? "Run!" : "Go!",
                       () => {

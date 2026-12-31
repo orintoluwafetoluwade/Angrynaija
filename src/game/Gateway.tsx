@@ -44,26 +44,75 @@ export function StudioIntro({ done }: { done: () => void }) {
         gap: 12,
       }}
     >
-      <Animated.Image
-        source={require("../../assets/ui/thresherdevs-logo.png")}
+      <Animated.View
         style={{
           width: size * 2.06,
           height: size * 2.06,
-          transform: [
-            { scale },
-            {
-              rotate: a.interpolate({
-                inputRange: [0, 0.25, 1],
-                outputRange: ["-85deg", "0deg", "0deg"],
-              }),
-            },
-          ],
+          alignItems: "center",
+          justifyContent: "center",
+          transform: [{ scale }],
           opacity: a.interpolate({
-            inputRange: [0, 0.13, 0.91, 1],
+            inputRange: [0, 0.08, 0.91, 1],
             outputRange: [0, 1, 1, 0],
           }),
         }}
-      />
+      >
+        <Animated.Image
+          source={require("../../assets/ui/thresherdevs-logo.png")}
+          style={{
+            width: size * 2.06,
+            height: size * 2.06,
+            opacity: a.interpolate({
+              inputRange: [0, 0.32, 0.33, 0.91, 0.92, 1],
+              outputRange: [0, 0, 1, 1, 0, 0],
+            }),
+          }}
+        />
+        {Array.from({ length: 9 }, (_, i) => {
+          const x = (i % 3) - 1,
+            y = Math.floor(i / 3) - 1,
+            d = size * 0.24;
+          const start = [0.06, 0.09, 0, 0.04, 0.11, 0.085, 0.01, 0.08, 0.05][i];
+          const motion = (n: number) =>
+            a.interpolate({
+              inputRange: [start, start + 0.14, start + 0.21, 0.92, 1],
+              outputRange: [n, -n * 0.08, 0, 0, n * 0.6],
+              extrapolate: "clamp",
+            });
+          return (
+            <Animated.View
+              key={i}
+              style={{
+                position: "absolute",
+                opacity: a.interpolate({
+                  inputRange: [0, 0.33, 0.34, 0.9, 0.91, 1],
+                  outputRange: [1, 1, 0, 0, 1, 1],
+                }),
+                width: d + 0.32,
+                height: d + 0.32,
+                overflow: "hidden",
+                left: size * 1.03 + (x - 0.5) * d,
+                top: size * 1.03 + (y - 0.5) * d,
+                transform: [
+                  { translateX: motion(x * size * 0.62) },
+                  { translateY: motion((y || 0.26) * size * 0.55) },
+                ],
+              }}
+            >
+              <Image
+                source={require("../../assets/ui/thresherdevs-logo.png")}
+                style={{
+                  width: size * 2.06,
+                  height: size * 2.06,
+                  position: "absolute",
+                  left: -size * 1.03 - (x - 0.5) * d,
+                  top: -size * 1.03 - (y - 0.5) * d,
+                }}
+              />
+            </Animated.View>
+          );
+        })}
+      </Animated.View>
       <View style={{ flexDirection: "row" }}>
         {Array.from("<thresherdevs/>").map((letter, i) => {
           const from = 0.1 + i * 0.021;
@@ -107,7 +156,7 @@ export function StudioIntro({ done }: { done: () => void }) {
           }),
         }}
       >
-        {"Built by <thresherdevs/>"}
+        {"Built by Thresher"}
       </Animated.Text>
     </View>
   );

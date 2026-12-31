@@ -1,6 +1,8 @@
 package naija.capture
 
 import android.app.*
+import android.hardware.*
+import kotlin.math.*
 import android.content.*
 import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
@@ -12,11 +14,32 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class CaptureModule : Module() {
+  private val manager get() = appContext.reactContext?.getSystemService(SensorManager::class.java)
+  private val gyro get() = manager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+  private var neutral: Float? = null
+  private val steering = object: SensorEventListener {
+    val matrix = FloatArray(9)
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onSensorChanged(event: SensorEvent) {
+      SensorManager.getRotationMatrixFromVector(matrix,event.values)
+      val roll = atan2(matrix[6],matrix[7])
+      val delta = roll - (neutral ?: roll.also { neutral = it })
+      val value = (atan2(sin(delta),cos(delta)) / 0.59f).coerceIn(-1f,1f)
+      sendEvent("steer",mapOf("value" to if(abs(value)<0.055f) 0.0 else value.toDouble()))
+    }
+  }
   override fun definition() = ModuleDefinition {
     Name("NaijaCapture")
-    Events("status")
+    Events("status","steer")
+    Function("hasSteering") { gyro != null }
+    Function("startSteering") {
+      neutral = null
+      manager?.registerListener(steering,gyro,SensorManager.SENSOR_DELAY_GAME)
+      Unit
+    }
+    Function("stopSteering") { manager?.unregisterListener(steering); Unit }
     OnCreate { CaptureService.notifyUI = { state -> sendEvent("status", mapOf("state" to state)) } }
-    OnDestroy { CaptureService.notifyUI = null }
+    OnDestroy { manager?.unregisterListener(steering); CaptureService.notifyUI = null }
     Function("maxRate") {
       val display = appContext.currentActivity?.windowManager?.defaultDisplay
       display?.supportedModes?.maxOfOrNull { it.refreshRate }?.toDouble() ?: 60.0

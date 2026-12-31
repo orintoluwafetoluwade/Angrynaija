@@ -137,6 +137,18 @@ for (const q of [0, 1, 2]) {
     a.done.add(site.id);
     display.draw(walk, q);
   }
+  for (let k = 0; k < 5; k++) {
+    walk.vehicle = walk.cars.findIndex((v) => v.kind === k);
+    const car = walk.cars[walk.vehicle];
+    walk.player.x = car.x;
+    walk.player.z = car.z;
+    for (const view of [0, 1, 2]) {
+      walk.view = view;
+      display.draw(walk, q);
+    }
+  }
+  walk.vehicle = -1;
+  walk.view = 0;
   for (const phase of ["vote", "convoy", "oath"] as const) {
     walk.enter(phase);
     for (const seconds of [

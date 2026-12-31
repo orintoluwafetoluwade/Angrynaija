@@ -155,7 +155,15 @@ export function Palette({
     </View>
   );
 }
-const designs = [
+import { Purchase } from "./Purchase";
+export function priceOf(name: string) {
+  return (
+    (
+      { Indigo: 25, Lime: 35, Scarlet: 50, Pearl: 70 } as Record<string, number>
+    )[name] ?? 0
+  );
+}
+export const designs = [
   "Emerald",
   "Sunrise",
   "Zobo",
@@ -212,6 +220,22 @@ export function BallLab({
   store: Store;
   back: () => void;
 }) {
+  const [order, ask] = useState<{
+    name: string;
+    cost: number;
+    buy: () => void;
+  }>();
+  function choose(name: string, cost: number, design: BallDesign) {
+    if (!cost || store.owned.includes(name)) set(design);
+    else
+      ask({
+        name,
+        cost,
+        buy: () => {
+          if (store.buy(name, cost)) set(design);
+        },
+      });
+  }
   const [b, set] = useState(ball),
     [trim, toggle] = useState(false);
   return (
@@ -287,7 +311,7 @@ export function BallLab({
             <Tap
               key={name}
               accessibilityLabel={name}
-              onPress={() => set(d)}
+              onPress={() => choose(name, priceOf(name), d)}
               style={{
                 padding: 4,
                 width: 70,
@@ -336,6 +360,9 @@ export function BallLab({
                 )}
               </View>
               <Text style={letter(12)}>{name}</Text>
+              {!!priceOf(name) && !store.owned.includes(name) && (
+                <Text style={letter(10)}>🔒 {priceOf(name)}</Text>
+              )}
             </Tap>
           ))}
         </View>
@@ -353,8 +380,7 @@ export function BallLab({
                   {button(
                     locked ? name + " • " + price : name,
                     () => {
-                      if (!locked || store.buy(name, price))
-                        set({ ...b, [k]: i });
+                      choose(name, price, { ...b, [k]: i });
                     },
                     b[k] === i ? gold : lilac,
                     14,
@@ -374,6 +400,9 @@ export function BallLab({
           change={(c) => set({ ...b, [trim ? "trim" : "color"]: c })}
         />
       </ScrollView>
+      {order && (
+        <Purchase {...order} coins={store.coins} close={() => ask(undefined)} />
+      )}
     </View>
   );
 }

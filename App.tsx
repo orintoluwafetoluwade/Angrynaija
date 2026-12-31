@@ -1,3 +1,4 @@
+import { Shop } from "./src/game/Shop";
 import { Gateway, StudioIntro } from "./src/game/Gateway";
 import Election from "./src/election/Election";
 import type { Mode as ElectionMode } from "./src/election/model";
@@ -130,6 +131,7 @@ function GameApp() {
   const [save, setSave] = useState<Save>(initial),
     [ready, setReady] = useState(false),
     [screen, setScreen] = useState<
+      | "shop"
       | "modes"
       | "story"
       | "build"
@@ -153,7 +155,8 @@ function GameApp() {
       badges: string[];
     } | null>(null);
   const [intro, setIntro] = useState(true),
-    [shop, openShop] = useState(false),
+    [shopping, setShopping] = useState(false),
+    [shopFrom, shopBack] = useState<"home" | "modes">("home"),
     [index, setIndex] = useState(0);
   const [election, setElection] = useState<ElectionMode>();
   const [mode, choose] = useState<Mode>("Story"),
@@ -410,10 +413,11 @@ function GameApp() {
     t = Math.min(unit / 400, Math.max(0.48, (h - 130) / 255));
 
   const home = () => {
+    setShopping(false);
     setPaused(false);
     setElection(undefined);
     configure(false);
-    openShop(false);
+
     cabinet(false);
     setScreen("modes");
   };
@@ -440,6 +444,9 @@ function GameApp() {
         <Frame key={election || screen}>
           {election ? (
             <Election
+              trainingMusic={() => {
+                if (musicEnabled) setTrack(4);
+              }}
               mode={election}
               wallet={{ coins: save.coins, keys: save.keys, funds: save.funds }}
               save={(wallet) => setSave((old) => ({ ...old, ...wallet }))}
@@ -501,7 +508,15 @@ function GameApp() {
                       </Pop>
                       <Pop delay={165} style={line}>
                         {button("Settings", () => configure(true), blue, 16)}
-                        {button("Top Up", () => openShop(true), gold, 16)}
+                        {button(
+                          "Top Up",
+                          () => {
+                            shopBack("home");
+                            setScreen("shop");
+                          },
+                          gold,
+                          16,
+                        )}
                       </Pop>
                     </View>
                     <View style={{ width: w * 0.5, alignItems: "center" }}>
@@ -531,6 +546,51 @@ function GameApp() {
                   </View>
                 </>
               )}
+              {screen === "shop" && (
+                <Shop
+                  store={store}
+                  funds={save.funds}
+                  keys={save.keys}
+                  daily={Date.now() - (save.lastGift ?? 0) >= 86400000}
+                  collect={() =>
+                    setSave((old) =>
+                      Date.now() - (old.lastGift ?? 0) < 86400000
+                        ? old
+                        : {
+                            ...old,
+                            lastGift: Date.now(),
+                            coins: old.coins + 40,
+                          },
+                    )
+                  }
+                  exchange={(key) => {
+                    const cost = key ? 20 : 30;
+                    setSave((old) =>
+                      old.coins < cost
+                        ? old
+                        : {
+                            ...old,
+                            coins: old.coins - cost,
+                            keys: old.keys + Number(key),
+                            funds: old.funds + (key ? 0 : 500),
+                          },
+                    );
+                    playSfx(tapPlayer);
+                  }}
+                  lab={() => {
+                    setShopping(true);
+                    setScreen("lab");
+                  }}
+                  build={() => {
+                    setShopping(true);
+                    setScreen("build");
+                  }}
+                  back={() => {
+                    setShopping(false);
+                    setScreen(shopFrom);
+                  }}
+                />
+              )}
               {screen === "modes" && (
                 <Gateway
                   coins={save.coins}
@@ -538,7 +598,10 @@ function GameApp() {
                   setIndex={setIndex}
                   back={() => setScreen("home")}
                   settings={() => configure(true)}
-                  shop={() => openShop(true)}
+                  shop={() => {
+                    shopBack("modes");
+                    setScreen("shop");
+                  }}
                   lab={() => setScreen("lab")}
                   launch={(m) => {
                     if (m === "Political Race" || m === "Campaign")
@@ -564,7 +627,7 @@ function GameApp() {
               {screen === "lab" && (
                 <BallLab
                   store={store}
-                  back={home}
+                  back={shopping ? () => setScreen("shop") : home}
                   ball={save.ball}
                   save={(ball) => {
                     setSave((old) => ({ ...old, ball }));
@@ -577,11 +640,11 @@ function GameApp() {
                 <Builder
                   store={store}
                   value={save.custom ?? { look: original, name: "Player" }}
-                  cancel={() => setScreen("pick")}
+                  cancel={() => setScreen(shopping ? "shop" : "pick")}
                   save={(custom) => {
                     setSave((old) => ({ ...old, custom }));
                     select(3);
-                    setScreen("pick");
+                    setScreen(shopping ? "shop" : "pick");
                   }}
                 />
               )}
@@ -946,69 +1009,6 @@ function GameApp() {
       {!election && ["lab", "build", "story", "result"].includes(screen) && (
         <View style={{ position: "absolute", right: 6, bottom: 6 }}>
           {button("Home", home, mint, 13)}
-        </View>
-      )}
-      {shop && (
-        <View style={veil}>
-          <Pop style={panel}>
-            <Text style={letter(24)}>Street shop</Text>
-            <Text style={letter(15)}>
-              {save.coins} coins • {save.keys} keys • ₦
-              {(save.funds * 1000).toLocaleString("en-US")}
-            </Text>
-            {button(
-              Date.now() - (save.lastGift ?? 0) < 86400000
-                ? "Daily coins claimed"
-                : "Collect 40 daily coins",
-              () =>
-                setSave((old) =>
-                  Date.now() - (old.lastGift ?? 0) < 86400000
-                    ? old
-                    : { ...old, lastGift: Date.now(), coins: old.coins + 40 },
-                ),
-              gold,
-              15,
-              Date.now() - (save.lastGift ?? 0) < 86400000,
-            )}
-            {button(
-              "Revival key • 20 coins",
-              () => {
-                if (save.coins < 20) return notify("Not enough coins");
-                setSave((o) =>
-                  o.coins < 20
-                    ? o
-                    : { ...o, coins: o.coins - 20, keys: o.keys + 1 },
-                );
-              },
-              blue,
-              15,
-            )}
-            {button(
-              "₦500,000 campaign cash • 30 coins",
-              () => {
-                if (save.coins < 30) return notify("Not enough coins");
-                setSave((o) =>
-                  o.coins < 30
-                    ? o
-                    : { ...o, coins: o.coins - 30, funds: o.funds + 500 },
-                );
-              },
-              mint,
-              15,
-            )}
-            <View style={line}>
-              {button(
-                "Ball lab",
-                () => {
-                  openShop(false);
-                  setScreen("lab");
-                },
-                lilac,
-                14,
-              )}
-              {button("Close", () => openShop(false), pink, 14)}
-            </View>
-          </Pop>
         </View>
       )}
       {!!note && (

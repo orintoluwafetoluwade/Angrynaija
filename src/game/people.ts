@@ -34,7 +34,7 @@ export function person(
   const cheer = mood === "cheer",
     miss = mood === "miss";
   const hop = cheer ? 0.17 * Math.abs(Math.sin(time * 7)) : 0;
-  const width = [0.56, 0.434, 0.48, 0.51, 0.62, 0.46][build],
+  const width = [0.51, 0.432, 0.471, 0.461, 0.55, 0.46][build],
     height = [2.06, 1.94, 2.18, 1.86, 2.15, 2.04][build];
   const phase = Math.sin(time * 2.65);
   const upper = 0.192 * height,
@@ -75,7 +75,8 @@ export function person(
       1,
     ),
   );
-  face.setPosition(x + lean + 0.025, shoulder + 0.27 + hop, 0);
+  face.scale(new T.Vector3().setScalar(height / 2.31));
+  face.setPosition(x + lean + 0.025, shoulder + 0.252 + hop, 0);
   function shape(
     c: T.ColorRepresentation,
     x: number,

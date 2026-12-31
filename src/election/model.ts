@@ -1,3 +1,4 @@
+import { fleet, types, hull, intersects, streetPeople } from "./mobility";
 import type { Look } from "../game/crew";
 import { governors, presidency } from "./rosters";
 export const states = Object.keys(governors);
@@ -69,7 +70,12 @@ export const obstacleNames = [
   "Open danfo",
 ];
 export const bonuses = ["Street Guard", "Zobo rush", "Sky Lift", "Magnet"];
-export type Gate = Point & { kind: number; w: number; variant?: string };
+export type Gate = Point & {
+  kind: number;
+  w: number;
+  speed?: number;
+  variant?: string;
+};
 export type Pickup = Point & { kind: number; taken: boolean; trail?: number };
 export function course(seed: number) {
   const gates: Gate[] = [],
@@ -97,13 +103,23 @@ export function course(seed: number) {
                 : undefined;
     gates.push({
       kind: k,
-      x,
+      x: clamp(
+        x,
+        -(3.82 - [1.9, 3.1, 2.5, 1, 1.28, 1.28][k]),
+        3.82 - [1.9, 3.1, 2.5, 1, 1.28, 1.28][k],
+      ),
       z,
       variant,
       w: [3.8, 6.2, 5, 1.95, 2.55, 2.55][k],
     });
     if (i > 6 && Math.abs(x) > 0.7 && k !== 5)
-      gates.push({ x: x > 0 ? -4.2 : 4.2, z, w: 1.95, kind: 3 });
+      gates.push({
+        x: i % 2 ? -5.04 : 5.04,
+        z,
+        w: 1.95,
+        kind: 3,
+        speed: i % 2 ? 6 : -8,
+      });
     const px = i < 3 ? 0 : (rnd() - 0.5) * 7;
     for (let j = 0; j < 4; j++)
       items.push({
@@ -300,6 +316,189 @@ export class Round {
   busTravel = 0;
   alighting: { x: number; z: number; angle: number; left: number } | null =
     null;
+  training = false;
+  cars = fleet();
+  pedestrians = streetPeople(0);
+  vehicle = -1;
+  get driving() {
+    return this.vehicle >= 0 || this.passenger >= 0;
+  }
+  get kind() {
+    return this.passenger >= 0 ? 3 : (this.cars[this.vehicle]?.kind ?? 0);
+  }
+  speed = 0;
+  gas = false;
+  brake = false;
+  reverseDelay = 0;
+  turn = 0;
+  control = 0;
+  resetPedals() {
+    this.gas = this.brake = false;
+    this.turn = this.reverseDelay = 0;
+  }
+  parked() {
+    if (this.driving || this.player.task >= 0) return -1;
+    return this.cars.findIndex(
+      (v) => distance(v, this.player) < (v.kind === 4 ? 4.3 : 3.7),
+    );
+  }
+  board() {
+    const id = this.parked();
+    if (id < 0) return;
+    const v = this.cars[id];
+    this.stick = { x: 0, z: 0 };
+    this.vehicle = id;
+    this.player.x = v.x;
+    this.player.z = v.z;
+    this.driverHeading = this.yaw = v.angle;
+    this.speed = this.busTravel = 0;
+    this.resetPedals();
+    this.tell(types[v.kind] + " • Hold brake to reverse");
+  }
+  leave() {
+    if (this.vehicle < 0) return;
+    if (this.kind === 4 && this.player.z < -130.5) {
+      this.tell("Pull up alongside the quay");
+      return;
+    }
+    if (Math.abs(this.speed) > 0.5) {
+      this.tell("Brake before leaving");
+      return;
+    }
+    const a = this.player;
+    for (const side of [1, -1]) {
+      const x = a.x + Math.cos(this.driverHeading) * side * 2,
+        z =
+          this.kind === 4
+            ? -126
+            : a.z + Math.sin(this.driverHeading) * side * 2;
+      if (!this.clear(x, z, false)) continue;
+      this.vehicle = -1;
+      this.speed = 0;
+      this.resetPedals();
+      a.x = x;
+      a.z = z;
+      a.heading = this.driverHeading;
+      return;
+    }
+    this.tell("No space to get out");
+  }
+  private clear(
+    x: number,
+    z: number,
+    driving: boolean,
+    angle = this.driverHeading,
+  ) {
+    const boat = driving && this.kind === 4;
+    const body = driving
+      ? hull({ x, z, angle, kind: this.kind, paint: 0 })
+      : { x, z, w: 0.29, d: 0.29, angle: 0 };
+    if (boat) {
+      const breadth =
+        Math.abs(Math.sin(angle)) * body.w + Math.abs(Math.cos(angle)) * body.d;
+      if (z + breadth > -127 || z - breadth < -143 || Math.abs(x) > 130)
+        return false;
+    } else {
+      for (const side of [-1, 1])
+        for (const end of [-1, 1]) {
+          const cx =
+              x +
+              side * body.w * Math.cos(angle) -
+              end * body.d * Math.sin(angle),
+            cz =
+              z +
+              side * body.w * Math.sin(angle) +
+              end * body.d * Math.cos(angle);
+          if (cz < -127 || !onStreet(cx, cz)) return false;
+        }
+    }
+    for (let i = 0; i < this.cars.length; i++) {
+      const v = this.cars[i];
+      if (
+        i !== this.vehicle &&
+        Math.abs(v.x - x) < 7 &&
+        Math.abs(v.z - z) < 7 &&
+        intersects(body, hull(v))
+      )
+        return false;
+    }
+    for (const site of city) {
+      if (Math.abs(x - site.x) > 10 || Math.abs(z - site.z) > 12) continue;
+      const hit = (ox: number, oz: number, w: number, d: number) =>
+        intersects(body, { x: site.x + ox, z: site.z + oz, w, d, angle: 0 });
+      const bus = site.kind === 2 && !this.player.done.has(site.id);
+      if (bus && hit(0, 1.53, 2.82, 1.25)) return false;
+      if (
+        site.kind !== 2 &&
+        hit(
+          0,
+          3.65,
+          site.kind === 4 ? 3.2 : site.kind === 6 ? 2.3 : 2.08,
+          site.kind === 4 ? 1.82 : 1.28,
+        )
+      )
+        return false;
+      for (const side of [-1, 1])
+        if (hit(side * 5.79, -4.5, 0.28, 0.27)) return false;
+      if (
+        (site.kind === 0 || !this.player.done.has(site.id)) &&
+        ![2, 3, 4, 6].includes(site.kind) &&
+        hit(-2.21, 3, 0.4, 0.45)
+      )
+        return false;
+    }
+    for (const p of this.pedestrians)
+      if (Math.abs(p.x - x) < 4 && Math.abs(p.z - z) < 4 && intersects(body, p))
+        return false;
+    for (const other of this.actors)
+      if (
+        other !== this.player &&
+        intersects(body, { x: other.x, z: other.z, w: 0.3, d: 0.3, angle: 0 })
+      )
+        return false;
+    return true;
+  }
+  private drive(dt: number) {
+    const a = this.player,
+      k = this.kind;
+    if (this.brake) {
+      if (this.speed > 0) this.speed = Math.max(0, this.speed - 23 * dt);
+      else if ((this.reverseDelay += dt) > 0.35)
+        this.speed = Math.max(-6, this.speed - 6 * dt);
+    } else {
+      this.reverseDelay = 0;
+      if (this.gas)
+        this.speed = Math.min(
+          [22, 19, 30, 17, 16][k],
+          this.speed + dt * [10, 8, 15, 6, 7][k],
+        );
+      else
+        this.speed =
+          Math.sign(this.speed) * Math.max(0, Math.abs(this.speed) - dt * 4);
+    }
+    const delta =
+      -this.turn * dt * (k === 3 ? 1.56 : 2.1) * clamp(this.speed / 3, -1, 1);
+    const angle = this.driverHeading + delta;
+    if (this.clear(a.x, a.z, true, angle)) {
+      this.driverHeading = angle;
+      this.yaw += delta;
+    }
+    const ds = this.speed * dt,
+      x = a.x - Math.sin(this.driverHeading) * ds,
+      z = a.z + Math.cos(this.driverHeading) * ds;
+    if (this.clear(x, z, true)) {
+      a.x = x;
+      a.z = z;
+      this.busTravel += ds;
+      if (this.vehicle >= 0)
+        Object.assign(this.cars[this.vehicle], {
+          x,
+          z,
+          angle: this.driverHeading,
+        });
+    } else this.speed = 0;
+  }
+
   cleanMetres = 0;
   private trails = new Map<number, number>();
   private services = new Set<number>();
@@ -382,6 +581,14 @@ export class Round {
         : b.points - a.points || a.id - b.id,
     );
   }
+  practice() {
+    if (this.phase !== "ready" || this.race) return;
+    this.training = true;
+    this.player.z = -5.35;
+    this.player.x = 3.85;
+    this.start();
+    this.tell("Try a car • Boats at the south quay");
+  }
   start() {
     if (this.phase === "ready") {
       this.messageTime = 0;
@@ -463,11 +670,47 @@ export class Round {
     this.clock += dt;
     this.punch = Math.max(0, this.punch - dt);
     if (this.race) {
+      for (const car of this.track.gates)
+        if (car.speed) {
+          car.z += car.speed * dt;
+          if (car.z < -10) car.z += 1300;
+          if (car.z > 1290) car.z -= 1300;
+        }
+      this.track.gates.sort((a, b) => a.z - b.z);
       for (const a of this.actors) {
         this.run(a, dt);
         if (this.phase !== "play") break;
       }
     } else {
+      if (Math.floor(this.clock * 12) !== Math.floor((this.clock - dt) * 12)) {
+        const next = streetPeople(this.clock);
+        const player = this.driving
+          ? hull({
+              x: this.player.x,
+              z: this.player.z,
+              kind: this.kind,
+              angle: this.driverHeading,
+              paint: 0,
+            })
+          : { x: this.player.x, z: this.player.z, w: 0.3, d: 0.3, angle: 0 };
+        this.pedestrians = next.map((p, i) => {
+          if (intersects(player, p)) return this.pedestrians[i];
+          if (
+            this.cars.some(
+              (v) =>
+                Math.abs(v.x - p.x) < 4 &&
+                Math.abs(v.z - p.z) < 4 &&
+                intersects(hull(v), p),
+            )
+          )
+            return this.pedestrians[i];
+          return p;
+        });
+      }
+      if (this.training) {
+        this.walk(this.player, dt);
+        return;
+      }
       for (const a of this.actors) this.walk(a, dt);
       if (
         this.dismissed >= 0 &&
@@ -504,9 +747,34 @@ export class Round {
       a.busX = a.x - 1.52;
       a.busZ = a.z + 0.45;
     }
+    if (
+      a.ride &&
+      this.track.gates.some(
+        (t) =>
+          t.kind >= 3 &&
+          t.kind !== 5 &&
+          Math.abs(t.x - (a.x - 1.52)) < 2.55 &&
+          t.z > a.z &&
+          t.z - a.z < 6.4,
+      )
+    ) {
+      a.ride = 0;
+      a.immune = 0.33;
+      a.departure = 0;
+    }
     if (a.departure > 0) {
       a.departure = Math.max(0, a.departure - dt);
-      a.busZ += dt * 8;
+      if (
+        !this.track.gates.some(
+          (t) =>
+            t.kind >= 3 &&
+            t.kind !== 5 &&
+            Math.abs(t.x - a.busX) < 2.55 &&
+            t.z > a.busZ &&
+            t.z - a.busZ < 6,
+        )
+      )
+        a.busZ += dt * 8;
     }
     if (a.stun) return;
     const me = a === this.player,
@@ -550,6 +818,10 @@ export class Round {
       }
     }
     const old = a.x;
+    if (a.ride && me) {
+      const target = clamp(this.steer, -1.03, 4.07);
+      a.x += clamp(target - a.x, -dt * 6, dt * 6);
+    }
     if (!a.ride)
       a.x += clamp((me ? this.steer : a.dx) - a.x, -dt * 11, dt * 11);
     a.heading = ((a.x - old) / dt) * 0.037;
@@ -661,6 +933,7 @@ export class Round {
     if (id === this.dismissed) this.dismissed = -1;
   }
   nearby() {
+    if (this.training || this.vehicle >= 0) return undefined;
     return city.find(
       (s) =>
         s.id !== this.dismissed &&
@@ -674,7 +947,8 @@ export class Round {
   }
   act() {
     const a = this.player;
-    if (this.race || this.phase !== "play" || a.task >= 0) return;
+    if (this.vehicle >= 0 || this.race || this.phase !== "play" || a.task >= 0)
+      return;
     if (this.passenger >= 0) {
       const end = city[this.passenger];
       if (distance(a, end) > 6) {
@@ -683,6 +957,9 @@ export class Round {
       }
       this.alighting = { x: a.x, z: a.z, angle: this.driverHeading, left: 2.5 };
       this.passenger = -1;
+      this.speed = 0;
+      this.resetPedals();
+      this.yaw = 0;
       a.points += 44;
       this.tell("Free ride complete  +44" + this.communityBonus(2));
       this.nextSite();
@@ -718,14 +995,20 @@ export class Round {
   }
   private walk(a: Actor, dt: number) {
     const me = a === this.player;
+    if (me && this.driving) {
+      this.drive(dt);
+      return;
+    }
     if (a.wait > 0) {
       if (me) {
         const s = city[a.task],
           dx = s.x - a.x,
-          dz = s.z + 1.53 - a.z;
+          dz = s.z + (s.kind === 2 ? -0.24 : s.kind === 0 ? 2.01 : 1.38) - a.z;
         const f = Math.min(1, (dt * 9) / Math.max(0.01, Math.hypot(dx, dz)));
-        a.x += dx * f;
-        a.z += dz * f;
+        if (this.clear(a.x + dx * f, a.z + dz * f, false)) {
+          a.x += dx * f;
+          a.z += dz * f;
+        }
         a.heading = 0;
       }
       a.wait -= dt;
@@ -736,6 +1019,12 @@ export class Round {
         a.task = -1;
         if (me && s.kind === 2) {
           this.driverHeading = s.x > 0 ? Math.PI / 2 : -Math.PI / 2;
+          a.x = s.x;
+          a.z = s.z - 0.24;
+          this.speed = 0;
+          this.yaw = this.driverHeading;
+          this.resetPedals();
+          this.stick = { x: 0, z: 0 };
           this.busTravel = 0;
           this.passenger = s.id + (s.x > 0 ? -2 : 2);
           this.tell("Drive two blocks to the blue stop");
@@ -769,8 +1058,6 @@ export class Round {
       x = s.x - a.x;
       z = s.z - a.z;
       if (Math.abs(x) < 0.3 && Math.abs(z) < 0.3) {
-        a.x = s.x;
-        a.z = s.z;
         a.wait =
           (jobs[s.kind][4] + 4.3 + a.id * 0.44 + (s.kind === 2 ? 5 : 0)) /
           this.botFactor;
@@ -784,29 +1071,47 @@ export class Round {
         z = Math.sign(z);
       }
     }
-    const driving = me && this.passenger >= 0;
-    const v = driving ? 18 : me ? 8.4 : 6.7 * this.botFactor;
-    const oldX = a.x,
-      oldZ = a.z;
-    const stride = me ? v * dt : Math.min(v * dt, distance(a, city[a.task]));
+    const stride = me
+      ? 8.4 * dt
+      : Math.min(6.7 * this.botFactor * dt, distance(a, city[a.task]));
     const nx = a.x + stride * x,
       nz = a.z + stride * z;
-    if (onStreet(nx, a.z, driving ? 2 : 0)) a.x = nx;
-    if (onStreet(a.x, nz, driving ? 2 : 0)) a.z = nz;
-    if (driving) {
-      this.busTravel += Math.hypot(a.x - oldX, a.z - oldZ);
-      if (x || z) {
-        const delta = Math.atan2(-x, z) - this.driverHeading;
-        this.driverHeading += clamp(
-          Math.atan2(Math.sin(delta), Math.cos(delta)),
-          -5 * dt,
-          5 * dt,
+    if (me) {
+      if (this.clear(nx, nz, false)) {
+        a.x = nx;
+        a.z = nz;
+      } else if (this.clear(nx, a.z, false)) a.x = nx;
+      else if (this.clear(a.x, nz, false)) a.z = nz;
+    } else {
+      const blocked = this.driving
+        ? hull({
+            x: this.player.x,
+            z: this.player.z,
+            kind: this.kind,
+            angle: this.driverHeading,
+            paint: 0,
+          })
+        : { x: this.player.x, z: this.player.z, w: 0.31, d: 0.31, angle: 0 };
+      const free = (px: number, pz: number) =>
+        !intersects(blocked, { x: px, z: pz, w: 0.3, d: 0.3, angle: 0 }) &&
+        !this.actors.some(
+          (b) => b !== a && Math.hypot(px - b.x, pz - b.z) < 0.6,
         );
+      if (free(nx, nz)) {
+        a.x = nx;
+        a.z = nz;
+      } else if (distance(a, city[a.task]) < 1.4) {
+        a.wait = jobs[city[a.task].kind][4] + 4;
+      } else if (free(a.x - z * stride, a.z + x * stride)) {
+        a.x -= z * stride;
+        a.z += x * stride;
       }
     }
     if (x || z) {
-      a.heading = Math.atan2(-x, z);
-      a.run += dt * 10;
+      const diff = Math.atan2(-x, z) - a.heading;
+      a.heading +=
+        Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-dt * 14));
+      a.run += dt * 10 * Math.min(1, Math.hypot(x, z));
     }
   }
 }

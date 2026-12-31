@@ -1,3 +1,4 @@
+import { Purchase } from "./Purchase";
 import { prize } from "./prize";
 import { Palette, Store } from "./Studio";
 import { Mark, Tap } from "../ui";
@@ -151,6 +152,11 @@ export default function Builder({
   cancel: () => void;
   store: Store;
 }) {
+  const [order, ask] = useState<{
+    name: string;
+    cost: number;
+    buy: () => void;
+  }>();
   const [look, set] = useState(value.look),
     [name, rename] = useState(value.name);
   const { width, height } = useWindowDimensions();
@@ -235,8 +241,16 @@ export default function Builder({
                     {button(
                       locked ? x + " • " + cost : x,
                       () => {
-                        if (!locked || store.buy(x, cost))
-                          set({ ...look, [key]: i });
+                        if (locked)
+                          ask({
+                            name: x,
+                            cost,
+                            buy: () => {
+                              if (store.buy(x, cost))
+                                set({ ...look, [key]: i });
+                            },
+                          });
+                        else set({ ...look, [key]: i });
                       },
                       (look[key] ?? 0) === i ? mint : lilac,
                       15,
@@ -262,6 +276,9 @@ export default function Builder({
           )}
         </View>
       </View>
+      {order && (
+        <Purchase {...order} coins={store.coins} close={() => ask(undefined)} />
+      )}
     </View>
   );
 }
