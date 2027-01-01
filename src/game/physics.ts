@@ -38,13 +38,28 @@ export function game(level: Level, hero = 0, custom?: Look) {
   const floor = new Body({ shape: new Plane() });
   floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
   world.addBody(floor);
+  // Roadside crash barriers catch displaced boxes. The projectile is free
+  // to travel through the target lane, including when firing from setback.
+  const rails = [-4.59, 6.69].map((x) => {
+    const half = x < 0 ? 0.14 : 1.2;
+    const rail = new Body({
+      position: new Vec3(x, half, 0),
+      shape: new Box(new Vec3(0.1, half, 0.65)),
+      collisionFilterGroup: 2,
+      collisionFilterMask: 1,
+    });
+    world.addBody(rail);
+    return rail;
+  });
   const ball = new Body({
+    collisionFilterMask: 1,
     mass: 2.1,
     shape: new Sphere(ballRadius),
     linearDamping: 0,
   });
   let booster = 0,
     extra = 0,
+    stackContact = false,
     detonate = false;
   ball.addEventListener("collide", (e: { body: Body }) => {
     if (booster === 2 && e.body !== floor) detonate = true;
@@ -79,6 +94,7 @@ export function game(level: Level, hero = 0, custom?: Look) {
       hp: tiers[target.material].hp,
       damaged: false,
       direct: false,
+      edge: false,
     };
     if (target.material === "concrete") {
       body.linearDamping = 0.62;
@@ -87,7 +103,15 @@ export function game(level: Level, hero = 0, custom?: Look) {
     body.addEventListener(
       "collide",
       (e: { contact: ContactEquation; body: Body }) => {
-        if (e.body === ball) block.direct = true;
+        if (e.body === ball) {
+          block.direct = true;
+          stackContact = true;
+        }
+        if (
+          rails.includes(e.body) &&
+          Math.abs(e.contact.getImpactVelocityAlongNormal()) > 0.35
+        )
+          block.edge = true;
         block.hit = Math.max(
           block.hit,
           Math.abs(e.contact.getImpactVelocityAlongNormal()),
@@ -102,7 +126,11 @@ export function game(level: Level, hero = 0, custom?: Look) {
     if (level.blast && booster === 0) booster = 2;
     settled = 0;
     released = false;
-    for (const b of blocks) b.damaged = false;
+    stackContact = detonate = false;
+    for (const b of blocks) {
+      b.damaged = b.direct = b.edge = false;
+      b.hit = 0;
+    }
     ball.mass = booster === 1 ? 6.3 : 2.1;
     ball.updateMassProperties();
     time = 0;
@@ -151,7 +179,14 @@ export function game(level: Level, hero = 0, custom?: Look) {
         (Math.abs(b.body.quaternion.z) > 0.55 && !concrete);
       const iron = booster === 1 && b.direct;
       // A single impact can produce many contacts. Deduct at most once per shot.
-      if (!b.damaged && (blast || fallen || b.hit > 2.2 || b.direct)) {
+      // Movement alone is not a hit. A loose box can be tilted at the
+      // start of the next turn. Only count a new contact after this
+      // projectile actually hits the stack, including secondary impacts.
+      if (
+        stackContact &&
+        !b.damaged &&
+        (blast || b.direct || b.hit > 2.2 || (fallen && b.hit > 0.35))
+      ) {
         const damage = concrete
           ? iron
             ? 2
@@ -178,12 +213,12 @@ export function game(level: Level, hero = 0, custom?: Look) {
           b.hp = Math.max(0, b.hp - damage);
         b.damaged = true;
       }
+      if (stackContact && b.edge && !concrete) b.hp = 0;
       b.hit = 0;
-      b.direct = false;
-      // Count lighter boxes knocked out of play. Concrete stays in reach for follow-up hits.
-      if (p.x > 5.95 || p.x < -3.85) {
-        if (!concrete) b.hp = 0;
-        else {
+      b.direct = b.edge = false;
+      // Keep intact boxes in reach. Crossing a boundary is not a collision.
+      if (p.x > 6.4 || p.x < -4.3) {
+        if (b.hp) {
           p.x = Math.min(5.95, Math.max(-3.85, p.x));
           b.body.velocity.x *= -0.12;
           b.body.aabbNeedsUpdate = true;

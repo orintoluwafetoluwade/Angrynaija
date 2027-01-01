@@ -363,6 +363,39 @@ flight.player.z = 218;
 flight.player.lift = 0.51;
 flight.step(0.1);
 check(heightOf(flight.player) > 7, "No landing through an overhead sign");
+const bend = start("Campaign");
+bend.player.x = 3.85;
+bend.player.z = -2.4;
+check(
+  bend.cars[bend.parked()]?.kind === 0,
+  "Offer Drive before reaching the sedan",
+);
+bend.board();
+bend.gas = true;
+bend.step(0.92);
+bend.turn = 1;
+bend.step(0.12);
+check(
+  bend.speed > 10 &&
+    bend.wheelAngle < -0.35 &&
+    bend.driverHeading < 0 &&
+    bend.yaw === 0,
+  "Steer under power without rotating camera",
+);
+bend.brake = true;
+bend.step(0.08);
+check(
+  bend.drifting && bend.skid.length > 0,
+  "Drift under hard braking in a fast corner",
+);
+bend.gas = false;
+bend.step(1.15);
+const angle = bend.driverHeading;
+bend.step(0.17);
+check(
+  !bend.drifting && bend.speed < 0 && bend.driverHeading > angle,
+  "Reverse steers in the opposite direction",
+);
 const drive = start("Campaign");
 drive.player.x = 3.85;
 drive.player.z = -5.35;

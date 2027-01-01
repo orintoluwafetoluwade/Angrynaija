@@ -1,3 +1,5 @@
+import { dust } from "../game/dust";
+import { motor, wheels } from "./motors";
 import { drink, drill, station, school, ease, waterPoint } from "./projects";
 import { streetKit } from "./materials";
 import { drawHead } from "../game/people";
@@ -1037,13 +1039,18 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     boarding = -1,
     driver?: Look,
     variant = 0,
+    lock = 0,
+    brake = false,
   ) {
     local(x, 0, z, angle);
     const c = bus ? gold : paint,
       w = bus ? 2.49 : 1.92,
       d = bus ? 5.62 : 4.32;
     shade(0, 0, w * 1.28, d * 1.06);
-    block(c, 0, bus ? 0.92 : 0.7, 0, w, bus ? 1.19 : 0.73, d, 5);
+    const close =
+      Math.hypot(x - cam.position.x, z - cam.position.z) < (q ? 23 : 15);
+    if (!bus) motor(block, vip ? 1 : variant, c, roll, lock, brake, close);
+    else block(gold, 0, 0.92, 0, w, 1.19, d, 5);
     if (bus) {
       block(0x3b4549, 0, 1.88, 0.49, 1.11, 0.82, 3.93);
       block(steel, 0, 1.637, -1.46, 2.21, 0.246, 0.14);
@@ -1145,128 +1152,42 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
             );
           }
       }
-    } else
-      block(
-        vip ? 0x4f8494 : glass,
-        0,
-        variant === 1 ? 1.41 : variant === 2 ? 1.19 : 1.28,
-        0.06,
-        w - 0.11,
-        variant === 1 ? 0.86 : variant === 2 ? 0.48 : 0.62,
-        variant === 1 ? 3.56 : variant === 2 ? 2.14 : 2.7,
-        14,
-      );
-    block(
-      c,
-      0,
-      bus ? 2.38 : variant === 1 ? 1.87 : variant === 2 ? 1.41 : 1.6,
-      0.08,
-      w - 0.07,
-      0.16,
-      bus ? d : variant === 1 ? 3.43 : variant === 2 ? 1.92 : 2.49,
-      5,
-    );
-    if (!bus) {
-      block(ink, 0, 0.72, -2.18, 0.91, 0.33, 0.064, 5);
-      for (let n = -4; n <= 4; n++)
-        block(0xbad2da, n * 0.097, 0.72, -2.22, 0.022, 0.27, 0.017);
-      for (const side of [-1, 1]) {
-        block(c, side * 0.88, 1.25, 0, 0.073, 0.57, 0.107);
-        block(c, side * 1.03, 1.12, -0.98, 0.26, 0.119, 0.153, 5);
-        block(steel, side * 0.971, 0.933, 0.33, 0.041, 0.036, 0.231);
-        if (variant === 1)
-          block(iron, side * 0.73, 1.99, 0, 0.067, 0.082, 2.83);
-        if (variant === 2)
-          block(ink, side * 0.57, 1.16, 1.87, 0.072, 0.34, 0.1);
-      }
-      if (variant === 2) {
-        block(c, 0, 1.34, 1.87, 2.06, 0.078, 0.31, 5);
-        block(ink, 0, 1.071, -1.64, 0.46, 0.026, 0.94);
-      }
-    }
-    for (const s of [-1, 1]) {
-      block(steel, 0, 0.409, s * d * 0.502, w + 0.08, 0.18, 0.12);
-      block(cream, 0, 0.655, s * d * 0.503, 0.57, 0.168, 0.07, 3);
-      for (const b of [-1, 1]) {
+
+      block(gold, 0, 2.374, 0, 2.476, 0.187, 5.62, 5);
+      block(cream, 0, 2.464, 0, 2.326, 0.064, 5.42, 5);
+      wheels(block, 3, roll, lock, close);
+      block(ink, 0, 0.882, -2.823, 1.33, 0.542, 0.062, 5);
+      for (let k = -3; k <= 3; k++)
+        block(steel, 0, 0.891 + 0.066 * k, -2.868, 1.24, 0.027, 0.035);
+      for (const s of [-1, 1]) {
+        block(iron, 0, 0.438, s * 2.833, 2.54, 0.191, 0.168, 5);
+        block(cream, 0, 0.538, s * 2.939, 0.549, 0.16, 0.027);
+        block(steel, s * 1.354, 1.813, -2.456, 0.201, 0.383, 0.147, 5);
+        block(0x4c778c, s * 1.354, 1.813, -2.374, 0.154, 0.314, 0.035, 14);
+        block(cream, s * 1.248, 1.175, 0, 0.028, 0.037, 5.59);
+        block(ink, s * 0.935, 0.947, -2.807, 0.471, 0.376, 0.078, 5);
+        block(cream, s * 0.925, 0.977, -2.854, 0.347, 0.177, 0.034, 3);
+        block(0xff922c, s * 0.926, 0.82, -2.85, 0.339, 0.066, 0.03, 3);
+        block(steel, s * 1.03, 0.905, 2.819, 0.287, 0.636, 0.05, 5);
         block(
-          s === 1 ? red : cream,
-          b * w * 0.379,
-          bus ? 1.14 : 0.871,
-          s * d * 0.504,
-          0.382,
-          0.175,
-          0.07,
+          brake ? 0xff4229 : 0xae1012,
+          s * 1.03,
+          0.853,
+          2.856,
+          0.232,
+          0.441,
+          0.045,
           3,
         );
-        block(
-          ink,
-          s * w * 0.494,
-          0.412,
-          b * d * 0.317,
-          0.818,
-          0.272,
-          0.809,
-          2,
-          0,
-          0,
-          Math.PI / 2,
-        );
-        for (const off of [0, Math.PI / 3, (Math.PI * 2) / 3])
-          block(
-            0x303846,
-            s * (w * 0.494 + 0.164),
-            0.412,
-            b * d * 0.317,
-            0.027,
-            0.403,
-            0.053,
-            5,
-            roll * 2.47 + off,
-          );
-        block(
-          0x9eabb1,
-          s * w * 0.494 + s * 0.096,
-          0.412,
-          b * d * 0.317,
-          0.486,
-          0.114,
-          0.486,
-          2,
-          0,
-          0,
-          Math.PI / 2,
-        );
-      }
-      block(
-        paint,
-        s * (w * 0.5 + 0.096),
-        bus ? 1.8 : 1.26,
-        -d * (bus ? 0.442 : 0.275),
-        0.32,
-        0.176,
-        0.22,
-        5,
-      );
-      block(steel, s * w * 0.5, 0.57, 0, 0.04, 0.063, d * 0.44);
-      if (!bus) {
-        block(0xb5c5ca, s * w * 0.501, 1.046, 0, 0.057, 0.044, 2.58);
-        block(0xbdcad2, s * w * 0.509, 0.94, -0.32, 0.054, 0.055, 0.24);
-        block(0xbdcad2, s * w * 0.509, 0.94, 1.04, 0.054, 0.055, 0.24);
-        block(c, s * 0.87, 1.254, -1.468, 0.14, 0.734, 0.14, 5, 0.61);
-        block(glass, 0, 1.27, -1.46, 1.726, 0.73, 0.124, 5, 0.61);
-        block(0xdce5eb, s * 0.694, 0.873, -2.18, 0.472, 0.045, 0.061, 3);
-      }
-      if (bus) {
+        block(0xff951b, s * 1.03, 1.118, 2.856, 0.233, 0.102, 0.045, 3);
+        block(ink, s * 0.761, 0.75, 2.817, 0.25, 0.208, 0.032);
+        block(steel, s * 1.243, 0.519, 0, 0.053, 0.108, 2.44, 5);
         block(iron, s * 1.245, 1.787, -2.46, 0.33, 0.048, 0.064);
         block(steel, s * 1.271, 1.276, -1.487, 0.039, 0.063, 0.281, 5);
         block(ink, 0, 1.344, s * d * 0.505, w, 0.149, 0.052);
         block(ink, s * w * 0.505, 1.298, 0, 0.055, 0.164, d);
         for (let j = -2; j <= 2; j++)
           block(gold, s * w * 0.483, 1.91, j * 1.06, 0.105, 0.92, 0.088);
-      } else {
-        for (const b of [-1, 1])
-          block(c, s * 0.865, 1.286, b * 1.34, 0.117, 0.713, 0.107);
-        block(c, s * 0.945, 1.276, 0, 0.1, 0.69, 0.096);
       }
     }
     if (bus && open) {
@@ -1292,17 +1213,9 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       }
     }
     if (vip) {
-      block(ink, 0, 0.815, -2.193, 0.87, 0.34, 0.08);
-      for (let j = -3; j <= 3; j++)
-        block(cream, 0.11 * j, 0.818, -2.241, 0.024, 0.297, 0.031);
       flag(0.803, 1.47, -1.82);
-      block(ink, 0.928, 1.38, 0.71, 0.07, 0.85, 1.26);
-      block(paint, 0, 1.88, 0.06, 1.93, 0.13, 2.54);
-      block(paint, 0.968, 1.24, -0.01, 0.1, 1.16, 0.095);
-      block(paint, 0.968, 1.24, 1.32, 0.1, 1.16, 0.095);
-      block(steel, 0.968, 1.08, 0.67, 0.105, 0.04, 1.23);
-      block(paint, 0, 0.756, 0.1, 2.08, 0.742, 2.55, 5);
-      block(cream, 1.044, 0.923, 1.04, 0.05, 0.057, 0.29);
+      block(ink, 0.91, 1.438, 0.734, 0.066, 0.529, 0.969);
+      block(steel, 0.954, 1.139, 0.741, 0.048, 0.045, 0.962);
     }
     parent = undefined;
     if (vip)
@@ -1441,6 +1354,9 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
               : 0x51c3f5,
           undefined,
           gate.speed ? z : 0,
+          -1,
+          undefined,
+          gate.speed ? (gate.speed > 0 ? 1 : 2) : 0,
         );
         continue;
       }
@@ -1603,13 +1519,13 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     const yaw = g.yaw,
       dx = Math.sin(yaw),
       dz = Math.cos(yaw);
-    let radius = top ? 3 : eye ? 0 : driving ? 9.45 : 4.8;
+    let radius = top ? 3 : eye ? 0 : driving ? 8.42 : 4.8;
     let altitude = top
       ? 16 + g.tilt * 13
       : eye
         ? 1.86
         : driving
-          ? 4.6
+          ? 4.22 + g.tilt * 5
           : 2.58 + g.tilt * 4;
     if (!eye && !top) {
       // Keep the boom outside building footprints at tight corners.
@@ -1626,7 +1542,13 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       }
     }
     const f = cut;
-    const distanceAhead = top ? 0 : eye ? 6 : driving ? 2.3 : 1.8;
+    const distanceAhead = top
+      ? 0
+      : eye
+        ? 6
+        : driving
+          ? Math.min(1.55, Math.max(0, radius - 5) * 0.5)
+          : 1.8;
     cam.position.set(
       (x + dx * radius) * (1 - f) +
         (sx + (work?.kind === 2 ? 4.12 : work?.kind === 0 ? -2.9 : 2.32)) * f,
@@ -1636,7 +1558,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     cam.lookAt(
       (x - dx * distanceAhead) * (1 - f) +
         (sx - (work?.kind === 0 ? 0.86 : 0)) * f,
-      (top ? 0 : eye ? 1.58 - g.tilt * 7 : 1.18) * (1 - f) +
+      (top ? 0 : eye ? 1.58 - g.tilt * 7 : driving ? 0.87 : 1.18) * (1 - f) +
         (wide ? 1.97 : 1.14) * f,
       (z - dz * distanceAhead) * (1 - f) + (sz - (wide ? 2.91 : 2.96)) * f,
     );
@@ -1779,6 +1701,27 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       if (Math.abs(v.x - x) < 32 && Math.abs(v.z - a.z) < 33)
         simplePerson(v.x, -v.z, i, Math.sin(time * 6));
     });
+    for (const mark of g.skid) {
+      const t = g.clock - mark.time;
+      if (t > 1.45) continue;
+      for (const side of [-1, 1]) {
+        const px = mark.x + side * 0.882 * Math.cos(mark.angle),
+          pz = -mark.z - side * 0.882 * Math.sin(mark.angle);
+        block(
+          0x343139,
+          px,
+          0.035,
+          pz,
+          0.188 * (1 - t / 1.5),
+          0.005,
+          0.62,
+          0,
+          0,
+          mark.angle,
+        );
+        if (q && t < 0.34) smoke.puff(px, 0.11, pz, t, g.yaw);
+      }
+    }
     g.cars.forEach((v, i) => {
       const mine = i === g.vehicle;
       if ((mine && eye) || Math.abs(v.x - x) > 37 || Math.abs(v.z - a.z) > 40)
@@ -1796,6 +1739,8 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
           -1,
           mine ? a.look : undefined,
           v.kind,
+          mine ? g.wheelAngle : 0,
+          mine && g.brake,
         );
       else {
         local(v.x, 0.08 + 0.044 * Math.sin(time * 3), -v.z, v.angle);
@@ -1816,7 +1761,50 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
                 0.51,
                 1,
               );
-        block(steel, 0, 0.57, 1.96, 0.49, 0.88, 0.4, 5);
+        for (const side of [-1, 1]) {
+          block(cream, 0.8 * side, 0.656, 0, 0.119, 0.104, 3.351, 5);
+          block(steel, 0.76 * side, 0.83, -0.86, 0.039, 0.035, 1.43);
+          for (const end of [-1.54, -0.33])
+            block(steel, 0.76 * side, 0.72, end, 0.034, 0.227, 0.034, 2);
+          block(0x96532b, 0.46 * side, 0.629, 0.649, 0.68, 0.156, 0.628, 5);
+          block(cream, 0.46 * side, 0.805, 0.947, 0.66, 0.466, 0.136, 5, -0.14);
+          block(
+            side === 1 ? green : red,
+            0.831 * side,
+            0.735,
+            -1.31,
+            0.096,
+            0.058,
+            0.109,
+            3,
+          );
+          block(
+            steel,
+            0.756 * side,
+            0.91,
+            -0.51,
+            0.039,
+            0.658,
+            0.041,
+            0,
+            -0.42,
+          );
+        }
+        block(steel, 0, 1.203, -0.632, 1.58, 0.045, 0.045);
+        block(
+          iron,
+          0,
+          0.39,
+          2.139,
+          0.553,
+          0.82,
+          0.491,
+          5,
+          0,
+          mine ? g.wheelAngle : 0,
+        );
+        block(ink, 0, 0.832, 2.16, 0.576, 0.473, 0.607, 5);
+        block(cream, 0, 0.86, 2.477, 0.411, 0.053, 0.021);
         block(ink, 0, 0.71, 0.64, 1.56, 0.37, 0.55, 5);
         block(glass, 0, 0.91, -0.51, 1.52, 0.61, 0.1, 14, -0.42);
         parent = undefined;
@@ -2106,6 +2094,9 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
           g.busTravel,
           1,
           a.look,
+          3,
+          g.wheelAngle,
+          g.brake,
         );
       else {
         const exit =
@@ -2488,38 +2479,23 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
           cz = z + i * 8.7;
         const paint =
           s > 0 ? (i > 0 ? 0xe3e6e9 : 0x355883) : i > 0 ? 0x12131b : 0x78293b;
-        vehicle(cx, cz, false, false, 0, paint, undefined, p);
-        block(ink, cx, 0.766, cz - 2.234, 1.04, 0.449, 0.076, 5);
-        if (s > 0) {
-          for (let j = -5; j <= 5; j++)
-            block(
-              0xb3c2c9,
-              cx + j * 0.081,
-              0.76,
-              cz - 2.284,
-              0.025,
-              0.399,
-              0.025,
-            );
-          block(0x31445b, cx, 1.415, cz + 0.15, 1.83, 0.8, 2.59, 14);
-          block(paint, cx, 1.843, cz + 0.15, 1.91, 0.102, 2.67, 5);
-        } else {
-          for (let j = -2; j <= 2; j++)
-            block(
-              0xc0ccdb,
-              cx,
-              0.77 + j * 0.071,
-              cz - 2.287,
-              0.97,
-              0.022,
-              0.02,
-            );
-          block(steel, cx, 0.78, cz - 2.31, 0.215, 0.215, 0.059, 4);
-        }
+        vehicle(
+          cx,
+          cz,
+          false,
+          false,
+          0,
+          paint,
+          undefined,
+          p,
+          -1,
+          undefined,
+          s > 0 ? 1 : 0,
+        );
         block(
           Math.sin(time * 15 + s) > 0 ? 0x217bff : red,
           s * 2.98,
-          s > 0 ? 1.978 : 1.75,
+          s > 0 ? 1.99 : 1.69,
           z + i * 8.7,
           0.77,
           0.16,
@@ -2590,12 +2566,28 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
     block(gold, 0, 1.36, 0.66, 1.37, 0.09, 0.82);
     block(gold, 0, 1, 1, 0.46, 0.46, 0.46, 4);
   }
+  const projected = new T.Vector3(),
+    smoke = dust(scene);
   return {
+    projectVehicle(g: Round, id: number) {
+      const v = g.cars[id];
+      projected
+        .set(
+          v.x,
+          v.kind === 3 ? 2.6 : v.kind === 4 ? 1.65 : v.kind === 1 ? 2 : 1.69,
+          -v.z,
+        )
+        .project(cam);
+      return Math.abs(projected.z) > 1
+        ? null
+        : { x: (1 + projected.x) / 2, y: (1 - projected.y) / 2 };
+    },
     draw(g: Round, quality: number) {
       q = quality;
       time = g.clock + g.stage * (g.phase === "play" ? 0 : 1);
       fog.far = q === 0 ? 67 : 104;
       kit.begin(q);
+      smoke.reset();
       placed.clear();
       if (g.phase === "vote") votes(g);
       else if (g.phase === "convoy") convoy(g);
@@ -2627,6 +2619,7 @@ export function electionScene(engine: T.WebGLRenderer, aspect: number) {
       engine.render(scene, cam);
     },
     dispose() {
+      smoke.dispose();
       kit.dispose();
       tags.dispose();
       engine.dispose();

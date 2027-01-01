@@ -8,11 +8,11 @@ const paths = [
   [8, 8, 12],
   [4, 7, 13, 12],
   [9, 6, 9, 14, 11],
-  [9, 9, 6, 9, 9],
+  [12, 9, 13, 5, 9],
   [8, 8, 11, 9, 8, 11],
   [9, 9, 6, 9, 12, 15],
-  [11, 11, 7, 14, 14, 14],
-  [11, 11, 5, 8, 8, 11, 11],
+  [11, 8, 7, 9, 8, 14],
+  [4, 11, 12, 8, 9, 11, 10],
 ];
 let priorRatio = Infinity;
 for (const l of LEVELS) {
@@ -59,6 +59,30 @@ for (const l of LEVELS) {
   );
 }
 
+// A tipped or displaced target must not take damage merely because a
+// new turn has begun. Even a fall shouldn't score before ball contact.
+const waiting = game(LEVELS[0]);
+const tipped = waiting.blocks[0];
+tipped.body.quaternion.setFromEuler(0, 0, 1.4);
+tipped.body.position.set(5.4, 3, 0);
+for (let i = 0; i < 100; i++) waiting.step();
+finishShot(waiting, 5, 15);
+if (waiting.blocks.some((b) => b.broken || b.damaged || b.frame !== 1))
+  throw Error("Phantom damage after a miss");
+for (const level of LEVELS) {
+  const r = game(level);
+  for (const gate of r.gates) gate.hp = 0;
+  r.shoot({ angle: 7, power: 97 });
+  let touched = false;
+  r.ball.addEventListener("collide", (e: { body: unknown }) => {
+    if (r.blocks.some((b) => b.body === e.body)) touched = true;
+  });
+  while (r.flying && !touched) {
+    r.step();
+    if (!touched && r.blocks.some((b) => b.damaged || b.broken))
+      throw Error("Damage before reaching stack");
+  }
+}
 // Regression: this low shot left a sleeping target in the air.
 function finishShot(
   round: ReturnType<typeof game>,

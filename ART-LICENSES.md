@@ -125,3 +125,8 @@ The Lagos roads, city, people, campaign stops, vehicles, aircraft and cinematic 
 - `assets/ui/thresherdevs-logo.png` from https://thresherdevs.com.ng/thresherdevs-logo.png is the developer’s brand mark, included at the developer’s request. No general redistribution licence is asserted for the mark.
 - Bricolage Grotesque from https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque is bundled as a static 800 weight instance. SIL Open Font License 1.1 is included in assets/fonts/Bricolage-OFL.txt.
 - Mode covers 0 through 4 are captures of the game's own 3D scenes.
+
+### Happy Naija driving and wallet update
+
+- The original HN coin at `assets/ui/hn-coin.png` uses custom vector lettering. The vehicle meshes, trim and wheel designs in `src/game/coachwork.ts` and `src/election/motors.ts` were authored for this game. These use no external models, logos or fonts and carry no separate third-party asset licence.
+- Palm Breeze (`palm.mp3`), Marina Nights (`marina.mp3`), Turbo Rush (`turbo.mp3`), Island Sunrise (`sunrise.mp3`) and Junction Jam (`junction.mp3`) in `assets/audio/` are original instrumentals generated for this project with OpenAI Sound, then trimmed and levelled. Use is governed by the applicable [OpenAI terms](https://openai.com/policies/terms-of-use/). No third-party recording was imported.

@@ -198,7 +198,7 @@ export function Wordmark({ size }: { size: number }) {
             source={
               i
                 ? require("../assets/ui/bolt.png")
-                : require("../assets/ui/coin.png")
+                : require("../assets/ui/hn-coin.png")
             }
             style={{
               position: "absolute",

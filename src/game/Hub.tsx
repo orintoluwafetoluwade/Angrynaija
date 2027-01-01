@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import { native } from "./Record";
 import React, { useRef, useEffect } from "react";
 import {
@@ -89,13 +90,16 @@ export function Stops({
         <Modes mode={mode} choose={choose} />
         {button("Settings", settings, blue, 13)}
       </View>
-      <Text style={letter(20, "white")}>
-        {mode === "Story"
-          ? "Owambe Express  •  Find the golden spoon"
-          : mode === "Time Trials"
-            ? "Beat the clock  •  The missing drum"
-            : "Blast Run  •  Every shot explodes"}
-      </Text>
+      <View style={line}>
+        <Wallet small />
+        <Text style={letter(height < 360 ? 15 : 18, "white")}>
+          {mode === "Story"
+            ? "Owambe Express  •  Find the golden spoon"
+            : mode === "Time Trials"
+              ? "Beat the clock  •  The missing drum"
+              : "Blast Run  •  Every shot explodes"}
+        </Text>
+      </View>
       <ScrollView
         contentContainerStyle={{
           ...line,

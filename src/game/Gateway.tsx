@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -188,7 +189,6 @@ export function Gateway({
   lab,
   settings,
   back,
-  coins,
   index,
   setIndex,
 }: {
@@ -197,7 +197,6 @@ export function Gateway({
   lab: () => void;
   settings: () => void;
   back: () => void;
-  coins: number;
   index: number;
   setIndex: (i: number) => void;
 }) {
@@ -227,10 +226,29 @@ export function Gateway({
         }}
       >
         {button("‹ Back", back, "white", 13)}
-        <Text style={letter(w < 690 ? 16 : 23, "white")}>Choose a mode</Text>
+        {w > 570 && (
+          <Text style={letter(w < 690 ? 16 : 23, "white")}>Choose a mode</Text>
+        )}
         <View style={line}>
           {button("Ball lab", lab, blue, 13)}
-          {button("Shop • " + coins, shop, gold, 13)}
+          <Tap
+            accessibilityLabel="Shop"
+            onPress={shop}
+            style={{
+              backgroundColor: gold,
+              borderRadius: 26,
+              height: 48,
+              borderBottomWidth: 3,
+              borderColor: "#15110024",
+              justifyContent: "center",
+              paddingHorizontal: 8,
+            }}
+          >
+            <View style={line}>
+              <Text style={letter(13)}>Shop</Text>
+              <Wallet small />
+            </View>
+          </Tap>
           {button("Settings", settings, lilac, 13)}
         </View>
       </View>

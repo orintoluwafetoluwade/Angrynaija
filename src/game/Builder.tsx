@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import { Purchase } from "./Purchase";
 import { prize } from "./prize";
 import { Palette, Store } from "./Studio";
@@ -197,9 +198,10 @@ export default function Builder({
         />
       </View>
       <View style={{ flex: 1, gap: 7, maxHeight: "100%" }}>
-        <Text style={letter(21, "white")}>
-          Shooter studio • {store.coins} coins
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={letter(20, "white")}>Shooter studio</Text>
+          <Wallet small />
+        </View>
         <ScrollView
           horizontal
           style={{ flexGrow: 0, minHeight: 50 }}

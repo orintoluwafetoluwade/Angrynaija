@@ -326,6 +326,10 @@ export class Round {
   get kind() {
     return this.passenger >= 0 ? 3 : (this.cars[this.vehicle]?.kind ?? 0);
   }
+  wheelAngle = 0;
+  slip = 0;
+  drifting = false;
+  skid: { x: number; z: number; angle: number; time: number }[] = [];
   speed = 0;
   gas = false;
   brake = false;
@@ -337,21 +341,43 @@ export class Round {
     this.turn = this.reverseDelay = 0;
   }
   parked() {
-    if (this.driving || this.player.task >= 0) return -1;
-    return this.cars.findIndex(
-      (v) => distance(v, this.player) < (v.kind === 4 ? 4.3 : 3.7),
-    );
+    if (
+      this.race ||
+      this.phase !== "play" ||
+      this.driving ||
+      this.player.task >= 0
+    )
+      return -1;
+    let nearest = -1,
+      range = 8;
+    this.cars.forEach((v, i) => {
+      const d = distance(v, this.player);
+      if (d >= range) return;
+      // Only offer boarding on this side of a block.
+      for (let n = 1; n < 5; n++)
+        if (
+          !onStreet(
+            this.player.x + ((v.x - this.player.x) * n) / 5,
+            this.player.z + ((v.z - this.player.z) * n) / 5,
+          )
+        )
+          return;
+      range = d;
+      nearest = i;
+    });
+    return nearest;
   }
-  board() {
-    const id = this.parked();
-    if (id < 0) return;
+  board(id = this.parked()) {
+    if (id < 0 || id !== this.parked()) return;
     const v = this.cars[id];
     this.stick = { x: 0, z: 0 };
     this.vehicle = id;
     this.player.x = v.x;
     this.player.z = v.z;
     this.driverHeading = this.yaw = v.angle;
-    this.speed = this.busTravel = 0;
+    this.speed = this.busTravel = this.wheelAngle = this.slip = 0;
+    this.drifting = false;
+    this.skid = [];
     this.resetPedals();
     this.tell(types[v.kind] + " • Hold brake to reverse");
   }
@@ -374,6 +400,8 @@ export class Round {
             : a.z + Math.sin(this.driverHeading) * side * 2;
       if (!this.clear(x, z, false)) continue;
       this.vehicle = -1;
+      this.wheelAngle = this.slip = 0;
+      this.drifting = false;
       this.speed = 0;
       this.resetPedals();
       a.x = x;
@@ -461,42 +489,88 @@ export class Round {
   private drive(dt: number) {
     const a = this.player,
       k = this.kind;
+    const top = [32, 28, 43, 23, 24][k],
+      drive = [12, 10, 18, 8, 9][k];
+    // Road wheel angle approaches the control input independently of speed.
+    const target = -clamp(this.turn, -1, 1) * (k === 3 ? 0.54 : 0.62);
+    this.wheelAngle += (target - this.wheelAngle) * (1 - Math.exp(-15 * dt));
     if (this.brake) {
-      if (this.speed > 0) this.speed = Math.max(0, this.speed - 23 * dt);
-      else if ((this.reverseDelay += dt) > 0.35)
-        this.speed = Math.max(-6, this.speed - 6 * dt);
+      if (this.speed > 0) {
+        this.reverseDelay = 0;
+        this.speed = Math.max(0, this.speed - dt * (this.drifting ? 12 : 28));
+      } else if (!this.gas && (this.reverseDelay += dt) > 0.32) {
+        this.speed = Math.max(-9, this.speed - drive * 0.65 * dt);
+      }
     } else {
       this.reverseDelay = 0;
       if (this.gas)
         this.speed = Math.min(
-          [22, 19, 30, 17, 16][k],
-          this.speed + dt * [10, 8, 15, 6, 7][k],
+          top,
+          this.speed +
+            dt *
+              (this.speed < 0
+                ? 24
+                : drive * (1 - 0.28 * (this.speed / top) ** 2)),
         );
       else
         this.speed =
-          Math.sign(this.speed) * Math.max(0, Math.abs(this.speed) - dt * 4);
+          Math.sign(this.speed) *
+          Math.max(
+            0,
+            Math.abs(this.speed) - dt * (3.6 + 0.004 * this.speed ** 2),
+          );
     }
-    const delta =
-      -this.turn * dt * (k === 3 ? 1.56 : 2.1) * clamp(this.speed / 3, -1, 1);
-    const angle = this.driverHeading + delta;
-    if (this.clear(a.x, a.z, true, angle)) {
+    // Bicycle steering: signed speed reverses the yaw direction when backing.
+    // Braking hard under lock breaks rear traction; the nose turns faster
+    // than the direction of travel until grip returns.
+    this.drifting =
+      k < 3 &&
+      this.brake &&
+      this.speed > (this.drifting ? 5 : 9) &&
+      Math.abs(this.wheelAngle) > 0.19;
+    const wheelbase = k === 3 ? 3.55 : 2.64;
+    const rotation =
+      clamp((this.speed * Math.tan(this.wheelAngle)) / wheelbase, -2.28, 2.28) *
+      dt *
+      (this.drifting ? 1.3 : 1);
+    this.slip +=
+      ((this.drifting ? -this.wheelAngle * 1.14 : 0) - this.slip) *
+      (1 - Math.exp(-dt * (this.drifting ? 10 : 6)));
+    const angle = this.driverHeading + rotation,
+      ds = this.speed * dt;
+    const dx = -Math.sin(angle + this.slip) * ds,
+      dz = Math.cos(angle + this.slip) * ds;
+    if (this.clear(a.x + dx, a.z + dz, true, angle)) {
+      a.x += dx;
+      a.z += dz;
       this.driverHeading = angle;
-      this.yaw += delta;
-    }
-    const ds = this.speed * dt,
-      x = a.x - Math.sin(this.driverHeading) * ds,
-      z = a.z + Math.cos(this.driverHeading) * ds;
-    if (this.clear(x, z, true)) {
-      a.x = x;
-      a.z = z;
+      // Only the driver's eye is attached to the steering direction.
+      if (this.view === 2) this.yaw += rotation;
       this.busTravel += ds;
-      if (this.vehicle >= 0)
-        Object.assign(this.cars[this.vehicle], {
-          x,
-          z,
-          angle: this.driverHeading,
-        });
-    } else this.speed = 0;
+    } else {
+      this.speed = 0;
+      this.drifting = false;
+      this.slip = 0;
+    }
+    if (this.vehicle >= 0)
+      Object.assign(this.cars[this.vehicle], {
+        x: a.x,
+        z: a.z,
+        angle: this.driverHeading,
+      });
+    if (
+      this.drifting &&
+      (!this.skid.length ||
+        this.clock - this.skid[this.skid.length - 1].time > 0.035)
+    ) {
+      this.skid.push({
+        x: a.x + Math.sin(angle) * 1.3,
+        z: a.z - Math.cos(angle) * 1.3,
+        angle,
+        time: this.clock,
+      });
+      if (this.skid.length > 32) this.skid.shift();
+    }
   }
 
   cleanMetres = 0;
@@ -584,6 +658,7 @@ export class Round {
   practice() {
     if (this.phase !== "ready" || this.race) return;
     this.training = true;
+    this.yaw = this.player.heading = Math.PI;
     this.player.z = -5.35;
     this.player.x = 3.85;
     this.start();
@@ -957,7 +1032,7 @@ export class Round {
       }
       this.alighting = { x: a.x, z: a.z, angle: this.driverHeading, left: 2.5 };
       this.passenger = -1;
-      this.speed = 0;
+      this.speed = this.wheelAngle = this.slip = 0;
       this.resetPedals();
       this.yaw = 0;
       a.points += 44;

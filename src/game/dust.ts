@@ -33,15 +33,19 @@ export function dust(scene: T.Scene) {
   mesh.count = 0;
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const matrix = new T.Matrix4();
+  const matrix = new T.Matrix4(),
+    stretch = new T.Vector3();
   return {
     reset() {
       mesh.count = 0;
     },
-    puff(x: number, y: number, z: number, t: number) {
+    puff(x: number, y: number, z: number, t: number, yaw = 0) {
       if (mesh.count >= 28) return;
       const size = 0.42 + 1.8 * t;
-      matrix.makeScale(size * 1.44, size, 1).setPosition(x, y + t * 0.5, z);
+      matrix
+        .makeRotationY(yaw)
+        .scale(stretch.set(size * 1.44, size, 1))
+        .setPosition(x, y + t * 0.5, z);
       mesh.setMatrixAt(mesh.count++, matrix);
       mesh.instanceMatrix.needsUpdate = true;
     },

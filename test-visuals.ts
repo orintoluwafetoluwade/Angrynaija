@@ -1,3 +1,4 @@
+import { coachwork } from "./src/game/coachwork";
 import { modes, stageFor } from "./src/game/festival";
 import * as T from "three";
 import { actors, street } from "./src/game/art";
@@ -18,6 +19,25 @@ for (let i = 0; i < vertices.count; i++) {
     throw Error("Invalid bevel");
 }
 geo.dispose();
+const cars = coachwork();
+if (cars.length !== 9) throw Error("Missing vehicle profile");
+for (const panel of cars) {
+  for (const key of ["position", "normal", "color"])
+    if (!panel.attributes[key].array.every(Number.isFinite))
+      throw Error("Invalid bodywork " + key);
+  panel.computeBoundingBox();
+  const bounds = panel.boundingBox!;
+  if (
+    bounds.min.y < 0 ||
+    bounds.max.y > 2 ||
+    bounds.min.z < -2.22 ||
+    bounds.max.z > 2.22 ||
+    bounds.min.x < -1 ||
+    bounds.max.x > 1
+  )
+    throw Error("Vehicle panels outside collision hull");
+  panel.dispose();
+}
 
 const scene = new T.Scene();
 let count = 0;
@@ -123,7 +143,17 @@ for (const q of [0, 1, 2]) {
     { coins: 0, keys: 0, funds: 10000 },
     () => {},
   );
-  walk.start();
+  walk.practice();
+  display.draw(walk, q);
+  const marker = display.projectVehicle(walk, walk.parked());
+  if (
+    !marker ||
+    Math.abs(marker.x - 0.5) > 0.01 ||
+    marker.y < 0.1 ||
+    marker.y > 0.8
+  )
+    throw Error("Training car not in view");
+  walk.training = false;
   for (const site of city) {
     const a = walk.player;
     a.x = site.x;
@@ -139,6 +169,14 @@ for (const q of [0, 1, 2]) {
   }
   for (let k = 0; k < 5; k++) {
     walk.vehicle = walk.cars.findIndex((v) => v.kind === k);
+    walk.wheelAngle = -0.51;
+    walk.brake = true;
+    walk.skid = Array.from({ length: 32 }, (_, i) => ({
+      time: walk.clock - 0.04 * i,
+      angle: i * 0.075,
+      x: 0,
+      z: i * 0.48,
+    }));
     const car = walk.cars[walk.vehicle];
     walk.player.x = car.x;
     walk.player.z = car.z;

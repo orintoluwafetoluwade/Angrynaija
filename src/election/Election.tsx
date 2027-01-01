@@ -1,3 +1,5 @@
+import { Wallet as CoinBalance } from "../game/Wallet";
+import { useContact } from "./Touch";
 import { Driving } from "./Driving";
 import { types } from "./mobility";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -132,7 +134,7 @@ export default function Election(props: Props) {
             button("Home", props.home, mint, 13)}
         </View>
         <Text style={letter(small ? 23 : 29, "white")}>{props.mode}</Text>
-        <Chip value={props.wallet.coins + " coins"} color={gold} />
+        <CoinBalance small={small} />
       </View>
       {office === null && !selecting ? (
         <Entrance>
@@ -478,6 +480,7 @@ function Play({
     change(v);
   }
   function stick(dx: number, dy: number) {
+    if (Math.hypot(dx, dy) < 4) dx = dy = 0;
     const d = Math.max(37, Math.hypot(dx, dy));
     g.stick.x = dx / d;
     g.stick.z = -dy / d;
@@ -498,22 +501,21 @@ function Play({
       }
     } else stick(dx, dy);
   }
-  const orbit = React.useMemo(() => {
-    let yaw = 0,
-      tilt = 0;
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        yaw = g.yaw;
-        tilt = g.tilt;
-      },
-      onPanResponderMove: (_, d) => {
-        g.yaw = yaw + (d.dx * 6.28) / w;
-        g.tilt = clamp(tilt + d.dy / h, -0.28, 0.48);
-      },
-    });
-  }, [g, w, h]);
+  const orbitBase = useRef({ yaw: 0, tilt: 0 });
+  const surface = useRef({ w, h });
+  const target = useRef<{ x: number; y: number } | null>(null);
+  const orbit = useContact(
+    (x, y, dx, dy, first) => {
+      if (first) orbitBase.current = { yaw: g.yaw, tilt: g.tilt };
+      g.yaw = orbitBase.current.yaw + (dx * 2 * Math.PI) / w;
+      g.tilt = clamp(orbitBase.current.tilt + dy / h, -0.28, 0.48);
+    },
+    () => {},
+  );
+  const walking = useContact(
+    (x, y) => stick(x - 59, y - 59),
+    () => stick(0, 0),
+  );
   const pan = React.useMemo(
     () =>
       PanResponder.create({
@@ -643,6 +645,8 @@ function Play({
         ui = 0;
       }
       scene.draw(g, options.quality);
+      const vehicle = g.parked();
+      target.current = vehicle < 0 ? null : scene.projectVehicle(g, vehicle);
       gl.endFrameEXP();
       if (!stamp || prev !== g.phase || ms - stamp > 2000) {
         stamp = ms;
@@ -655,7 +659,14 @@ function Play({
       }
       if (ms >= ui) {
         redraw();
-        ui = ms + (g.phase === "convoy" || g.phase === "vote" ? 33 : 80);
+        ui =
+          ms +
+          (vehicle >= 0 ||
+          g.driving ||
+          g.phase === "convoy" ||
+          g.phase === "vote"
+            ? 33
+            : 80);
       }
     }
     frame.current = requestAnimationFrame(loop);
@@ -746,13 +757,19 @@ function Play({
   const money = "₦" + g.wallet.funds.toLocaleString("en-US") + ",000";
   const funds = g.wallet.funds ? money : "₦0";
   return (
-    <View style={{ flex: 1, backgroundColor: dark, overflow: "hidden" }}>
+    <View
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        surface.current = { w: width, h: height };
+      }}
+      style={{ flex: 1, backgroundColor: dark, overflow: "hidden" }}
+    >
       <GLView style={StyleSheet.absoluteFill} onContextCreate={setup} />
       {g.phase === "play" && (
         <>
           {!g.race && (
             <View
-              {...orbit.panHandlers}
+              {...orbit}
               style={[StyleSheet.absoluteFill, { touchAction: "none" } as any]}
             />
           )}
@@ -815,11 +832,8 @@ function Play({
             </View>
             {options.counter && <Chip size={11} value={fps.current + " fps"} />}
             <View style={{ ...line, gap: 4 }}>
-              {g.race ? (
-                <Chip color={gold} value={coins} />
-              ) : (
-                button(funds + "  +", () => open("wallet"), gold, 13)
-              )}
+              <CoinBalance small={slim} />
+              {!g.race && button(funds + "  +", () => open("wallet"), gold, 13)}
               <Record say={(m) => g.tell(m)} />
               {button("Pause", () => open("pause"), "white", 14)}
             </View>
@@ -891,6 +905,7 @@ function Play({
                   ["Follow", "Top", "POV"][g.view] + " ↻",
                   () => {
                     g.view = (g.view + 1) % 3;
+                    if (g.driving && g.view === 2) g.yaw = g.driverHeading;
                     g.tilt = 0;
                     redraw();
                   },
@@ -898,11 +913,65 @@ function Play({
                   13,
                 )}
               </View>
+              {g.driving && (
+                <View style={{ position: "absolute", top: 116, left: 9 }}>
+                  {button(
+                    "Recenter",
+                    () => {
+                      g.yaw = g.driverHeading;
+                      g.tilt = 0;
+                    },
+                    blue,
+                    12,
+                  )}
+                </View>
+              )}
+              {parked >= 0 && (
+                <View
+                  style={{
+                    position: "absolute",
+                    alignItems: "center",
+                    width: 152,
+                    left: clamp(
+                      (target.current?.x ?? 0.5) * surface.current.w - 76,
+                      10,
+                      surface.current.w - 162,
+                    ),
+                    top: clamp(
+                      (target.current?.y ?? 0.42) * surface.current.h - 62,
+                      66,
+                      surface.current.h - 160,
+                    ),
+                  }}
+                >
+                  {button(
+                    "Drive " + types[g.cars[parked].kind],
+                    () => {
+                      g.board(parked);
+                      redraw();
+                    },
+                    blue,
+                    15,
+                  )}
+                  {target.current && (
+                    <View
+                      style={{
+                        borderTopWidth: 10,
+                        borderTopColor: blue,
+                        borderLeftWidth: 9,
+                        borderRightWidth: 9,
+                        borderLeftColor: "transparent",
+                        borderRightColor: "transparent",
+                      }}
+                    />
+                  )}
+                </View>
+              )}
               {g.driving ? (
-                <Driving g={g} />
+                !menu && !blocking && <Driving g={g} />
               ) : (
                 <View
-                  {...pan.panHandlers}
+                  {...walking}
                   style={
                     {
                       position: "absolute",
@@ -946,16 +1015,6 @@ function Play({
                   alignItems: "flex-end",
                 }}
               >
-                {parked >= 0 &&
-                  button(
-                    "Drive " + types[g.cars[parked].kind],
-                    () => {
-                      g.board();
-                      redraw();
-                    },
-                    blue,
-                    15,
-                  )}
                 {g.vehicle >= 0 ? (
                   button(
                     "Exit vehicle",
@@ -1387,13 +1446,22 @@ function Play({
           {g.phase === "results" && pos === 1 && <Shower />}
         </View>
       )}
+      {g.phase === "results" && (
+        <View
+          style={{ position: "absolute", left: 8, top: 8 }}
+          pointerEvents="none"
+        >
+          <CoinBalance small={slim} />
+        </View>
+      )}
       {g.messageTime > 0 && g.phase !== "out" && (
         <View
           pointerEvents="none"
           style={{
             position: "absolute",
             alignSelf: "center",
-            bottom: menu || g.phase !== "play" ? 8 : 68,
+            bottom: menu || g.phase !== "play" ? 8 : g.driving ? undefined : 68,
+            top: g.driving && !menu && g.phase === "play" ? 64 : undefined,
           }}
         >
           <Pop key={g.ping}>

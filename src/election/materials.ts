@@ -1,3 +1,4 @@
+import { carFinish, coachwork } from "../game/coachwork";
 import * as T from "three";
 import { finish, daylight, skyDome } from "../game/surfaces";
 import { streetLights, contacts, solidDepth } from "../game/light";
@@ -108,6 +109,8 @@ export function streetKit(scene: T.Scene, engine: T.WebGLRenderer) {
     wall = finish("wall", 1, 2, 2),
     wood = finish("wood", 1),
     iron = finish("iron", 1, 2, 1);
+  const coach = carFinish();
+  const panels = coachwork();
   const materials = [
     soft,
     soft,
@@ -126,6 +129,9 @@ export function streetKit(scene: T.Scene, engine: T.WebGLRenderer) {
     glass,
     leaf,
     paving,
+    ...panels.map(() => coach),
+    soft,
+    enamel,
   ];
   const box = () => new T.BoxGeometry();
   const geometries = [
@@ -144,10 +150,31 @@ export function streetKit(scene: T.Scene, engine: T.WebGLRenderer) {
     casting(),
     palm(),
     box(),
+    ...panels,
+    new T.TorusGeometry(0.393, 0.107, 8, 24),
+    new T.CylinderGeometry(0.5, 0.5, 1, 24),
   ];
   const sizes = [
-    4800, 1650, 1400, 550, 96, 520, 120, 720, 120, 96, 320, 220, 230, 128, 290,
-    560, 128,
+    4800,
+    1650,
+    1400,
+    550,
+    96,
+    520,
+    120,
+    720,
+    120,
+    96,
+    320,
+    220,
+    230,
+    128,
+    290,
+    560,
+    128,
+    ...panels.map(() => 32),
+    160,
+    800,
   ];
 
   const meshes = geometries.map((geo, i) => {

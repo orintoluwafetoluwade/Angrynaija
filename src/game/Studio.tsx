@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import React, { useState } from "react";
 import { Text, View, ScrollView, TextInput } from "react-native";
 import { button, letter, ink, gold, mint, lilac, Tap } from "../ui";
@@ -249,7 +250,10 @@ export function BallLab({
       }}
     >
       <View style={{ width: "31%", alignItems: "center", gap: 10 }}>
-        <Text style={letter(23, "white")}>Ball lab</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Text style={letter(19, "white")}>Ball lab</Text>
+          <Wallet small />
+        </View>
         <View
           style={{
             width: 112,
@@ -293,7 +297,7 @@ export function BallLab({
               />
             ))}
         </View>
-        <Text style={letter(15, "white")}>{store.coins} coins • Cosmetic</Text>
+        <Text style={letter(13, "white")}>Cosmetic only</Text>
         {button("Equip ball", () => save(b), gold)}
         {button("Back", back, lilac)}
       </View>

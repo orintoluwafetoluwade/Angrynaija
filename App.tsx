@@ -1,3 +1,5 @@
+import { warmSurfaces } from "./src/game/surfaces";
+import { Wallet, CoinLayer } from "./src/game/Wallet";
 import { Shop } from "./src/game/Shop";
 import { Gateway, StudioIntro } from "./src/game/Gateway";
 import Election from "./src/election/Election";
@@ -20,20 +22,7 @@ import {
   line,
 } from "./src/game/Hub";
 import { BallLab, Store } from "./src/game/Studio";
-const tracks = [
-  require("./assets/audio/danfo-dash.mp3"),
-  require("./assets/audio/market.mp3"),
-  require("./assets/audio/race.mp3"),
-  require("./assets/audio/pixel.mp3"),
-  require("./assets/audio/lagoon.mp3"),
-];
-const names = [
-  "Danfo Dash",
-  "Market Highlife",
-  "Fast Lane",
-  "Pixel Parade",
-  "Lagoon Sunset",
-];
+import { useSoundtrack } from "./src/game/soundtrack";
 import { Entrance, Express, Skyline, Wordmark } from "./src/Arcade";
 import {
   SafeAreaProvider,
@@ -78,7 +67,6 @@ import {
   StyleSheet,
   useWindowDimensions,
   StatusBar,
-  Platform,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
@@ -145,7 +133,6 @@ function GameApp() {
     [levelId, setLevelId] = useState(1),
     [won, setWon] = useState(false),
     [paused, setPaused] = useState(false),
-    [musicPlaying, setMusicPlaying] = useState(false),
     [resultReward, setResultReward] = useState<{
       score: number;
       bonus: number;
@@ -165,8 +152,7 @@ function GameApp() {
     [prize, showPrize] = useState(""),
     [confirm, restart] = useState(false),
     [timeout, expired] = useState(false),
-    [note, notify] = useState(""),
-    [track, setTrack] = useState(0);
+    [note, notify] = useState("");
   const update = (p: Partial<typeof defaults>) =>
     setSave((old) => ({
       ...old,
@@ -221,9 +207,6 @@ function GameApp() {
     setScreen("pick");
   };
   const [gameInstance, setGameInstance] = useState(0);
-  const musicPlayer = useAudioPlayer(tracks[track]);
-  const next = () => setTrack((i) => (i + 1) % tracks.length);
-
   const tapPlayer = useAudioPlayer(require("./assets/audio/ui-tap.wav"));
   const clearPlayer = useAudioPlayer(require("./assets/audio/level-clear.wav"));
   const impacts = {
@@ -249,40 +232,10 @@ function GameApp() {
     tapPlayer.volume = 0.35;
     clearPlayer.volume = 0.55;
   }, []);
-  const shouldPlay = ready && musicEnabled;
   useEffect(() => {
-    musicPlayer.loop = false;
-    musicPlayer.volume = 0.36;
-    let ended = false;
-    const listener = musicPlayer.addListener(
-      "playbackStatusUpdate",
-      (status) => {
-        setMusicPlaying(status.playing);
-        if (status.didJustFinish && !ended) {
-          ended = true;
-          next();
-        }
-      },
-    );
-    return () => listener.remove();
-  }, [musicPlayer]);
-  useEffect(() => {
-    if (shouldPlay) musicPlayer.play();
-    else musicPlayer.pause();
-  }, [musicPlayer, shouldPlay]);
-  // Browsers may require a user gesture before the first audible play.
-  useEffect(() => {
-    if (Platform.OS !== "web" || !shouldPlay || musicPlaying) return;
-    const unlock = () => musicPlayer.play();
-    window.addEventListener("pointerdown", unlock, true);
-    window.addEventListener("click", unlock, true);
-    window.addEventListener("keydown", unlock);
-    return () => {
-      window.removeEventListener("pointerdown", unlock, true);
-      window.removeEventListener("click", unlock, true);
-      window.removeEventListener("keydown", unlock);
-    };
-  }, [musicPlayer, shouldPlay, musicPlaying]);
+    if (!intro) return warmSurfaces();
+  }, [intro]);
+  const music = useSoundtrack(ready && musicEnabled);
   useEffect(() => {
     AsyncStorage.getItem(KEY)
       .then((v) => {
@@ -424,12 +377,13 @@ function GameApp() {
   const sound = () => {
     update({ music: !musicEnabled });
   };
+  const artSize = Math.min(w * 0.455, h * 0.939);
   const stage = (n: number) => String(n).padStart(2, "0");
   if (!ready || (!loaded && !fontError)) return <View style={styles.root} />;
   if (intro) return <StudioIntro done={() => setIntro(false)} />;
   const Frame = screen === "game" || election ? React.Fragment : Entrance;
   return (
-    <View style={styles.root}>
+    <CoinLayer value={save.coins} style={styles.root}>
       <StatusBar hidden />
       {screen !== "game" && <Skyline home={screen === "home"} />}
       <View
@@ -445,10 +399,14 @@ function GameApp() {
           {election ? (
             <Election
               trainingMusic={() => {
-                if (musicEnabled) setTrack(4);
+                if (musicEnabled) music.training();
               }}
               mode={election}
-              wallet={{ coins: save.coins, keys: save.keys, funds: save.funds }}
+              wallet={{
+                coins: save.coins,
+                keys: save.keys,
+                funds: save.funds,
+              }}
               save={(wallet) => setSave((old) => ({ ...old, ...wallet }))}
               custom={save.custom}
               home={() => setElection(undefined)}
@@ -519,29 +477,92 @@ function GameApp() {
                         )}
                       </Pop>
                     </View>
-                    <View style={{ width: w * 0.5, alignItems: "center" }}>
-                      <Express width={Math.min(w * 0.45, h * 0.855)} />
-                      {[
-                        require("./assets/ui/cup.png"),
-                        require("./assets/ui/pad.png"),
-                        require("./assets/ui/bolt.png"),
-                      ].map((img, i) => (
-                        <Pop
-                          key={i}
-                          delay={240 + i * 85}
-                          style={{
-                            position: "absolute",
-                            left: w * [0.028, 0.38, 0.225][i],
-                            top: h * [0.07, 0.58, 0.001][i],
-                            transform: [{ rotate: (i % 2 ? 16 : -18) + "deg" }],
-                          }}
-                        >
-                          <Image
-                            source={img}
-                            style={{ width: h * 0.14, height: h * 0.14 }}
-                          />
-                        </Pop>
-                      ))}
+                    <View
+                      style={{
+                        width: w * 0.5,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: artSize,
+                          height: artSize,
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Express width={artSize * 0.985} />
+                        {[
+                          [
+                            require("./assets/ui/cup.png"),
+                            0.018,
+                            0.132,
+                            0.178,
+                            0.178,
+                            -18,
+                          ],
+                          [
+                            require("./assets/ui/pad.png"),
+                            0.342,
+                            0.741,
+                            0.306,
+                            0.211,
+                            9,
+                          ],
+                          [
+                            require("./assets/ui/bolt.png"),
+                            0.457,
+                            0.057,
+                            0.12,
+                            0.15,
+                            13,
+                          ],
+                          [
+                            require("./assets/ui/ball.png"),
+                            0.827,
+                            0.134,
+                            0.157,
+                            0.157,
+                            24,
+                          ],
+                          [
+                            require("./assets/ui/hn-coin.png"),
+                            0.225,
+                            0.066,
+                            0.098,
+                            0.098,
+                            -16,
+                          ],
+                          [
+                            require("./assets/ui/hn-coin.png"),
+                            0.664,
+                            0.857,
+                            0.083,
+                            0.083,
+                            20,
+                          ],
+                        ].map(([img, x, y, dx, dy, angle], i) => (
+                          <Pop
+                            key={i}
+                            delay={160 + 65 * i}
+                            style={{
+                              position: "absolute",
+                              left: artSize * x,
+                              top: artSize * y,
+                            }}
+                          >
+                            <Image
+                              source={img}
+                              resizeMode="contain"
+                              style={{
+                                width: artSize * dx,
+                                height: artSize * dy,
+                                transform: [{ rotate: angle + "deg" }],
+                              }}
+                            />
+                          </Pop>
+                        ))}
+                      </View>
                     </View>
                   </View>
                 </>
@@ -593,7 +614,6 @@ function GameApp() {
               )}
               {screen === "modes" && (
                 <Gateway
-                  coins={save.coins}
                   index={index}
                   setIndex={setIndex}
                   back={() => setScreen("home")}
@@ -703,7 +723,7 @@ function GameApp() {
                   <Text style={letter(16 * t, "white")}>
                     {locations[active.id - 1]} • {active.balls} balls •{" "}
                     {obstructionLayers(active.id, active.targets.length)}{" "}
-                    barrier layers • {save.coins} coins
+                    barrier layers
                   </Text>
                   <View style={styles.row}>
                     {[
@@ -730,7 +750,9 @@ function GameApp() {
                             borderColor: i === hero ? ink : "#1617151a",
                             borderWidth: i === hero ? 5 : 3,
                             transform: [
-                              { scale: pressed ? 0.88 : i === hero ? 1 : 0.92 },
+                              {
+                                scale: pressed ? 0.88 : i === hero ? 1 : 0.92,
+                              },
                             ],
                           },
                         ]}
@@ -951,6 +973,14 @@ function GameApp() {
           )}
         </Frame>
       </View>
+      {!election && ["home", "pick", "result"].includes(screen) && (
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", left: 9, top: 7 }}
+        >
+          <Wallet small={w < 690 || h < 355} />
+        </View>
+      )}
       {!election && ["modes", "levels", "result"].includes(screen) && (
         <Tap
           accessibilityLabel="Trophy room"
@@ -1044,8 +1074,8 @@ function GameApp() {
         <Settings
           options={save.prefs}
           update={update}
-          next={next}
-          title={(musicPlaying ? "♫ " : "") + names[track]}
+          next={music.next}
+          title={music.title}
           back={() => configure(false)}
         />
       )}
@@ -1084,7 +1114,7 @@ function GameApp() {
           <Shower />
         </View>
       )}
-    </View>
+    </CoinLayer>
   );
 }
 const styles = StyleSheet.create({

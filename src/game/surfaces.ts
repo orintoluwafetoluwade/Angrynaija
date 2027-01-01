@@ -8,8 +8,8 @@ type Tile = Exclude<keyof typeof pack, "light">;
 // Retain only a bounded set of decoded pixels between retries. GL textures
 // belong to the material that creates them and are released at teardown.
 const pixels = new Map<Tile, Uint8Array<ArrayBuffer>>();
-function texture(name: Tile, linear = false) {
-  const { bytes, w, h } = pack[name];
+function decode(name: Tile) {
+  const { bytes } = pack[name];
   if (!pixels.has(name)) {
     const data = inflateSync(toByteArray(bytes)).slice();
     // Roll off the near-black creases in the repeating asphalt albedo once,
@@ -23,6 +23,25 @@ function texture(name: Tile, linear = false) {
     }
     pixels.set(name, data);
   }
+}
+// Decode one tile per frame while the player is choosing a mode. The
+// renderer can still request any remaining tile synchronously on entry.
+export function warmSurfaces() {
+  const queue = (Object.keys(pack) as (keyof typeof pack)[]).filter(
+    (k): k is Tile => k !== "light" && !pixels.has(k),
+  );
+  let next = 0;
+  function advance() {
+    const tile = queue.shift();
+    if (tile) decode(tile);
+    if (queue.length) next = requestAnimationFrame(advance);
+  }
+  next = requestAnimationFrame(advance);
+  return () => cancelAnimationFrame(next);
+}
+function texture(name: Tile, linear = false) {
+  decode(name);
+  const { w, h } = pack[name];
   const tex = new T.DataTexture(pixels.get(name)!, w, h);
   tex.colorSpace = linear ? T.NoColorSpace : T.SRGBColorSpace;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;

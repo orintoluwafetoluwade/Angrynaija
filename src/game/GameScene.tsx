@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import { Record, native } from "./Record";
 import { BallDesign, Options } from "./festival";
 import { pull, Grip } from "./aiming";
@@ -84,6 +85,7 @@ export default function GameScene(props: Props) {
     [seconds, count] = useState(props.level.seconds ?? 0),
     [fps, measure] = useState(0);
   const [shop, show] = useState<number | null>(null);
+  const [presented, present] = useState(false);
   const [outOfBalls, setOutOfBalls] = useState(false);
   const traffic = useAudioPlayer(require("../../assets/audio/traffic.wav"));
   useEffect(() => {
@@ -367,6 +369,11 @@ export default function GameScene(props: Props) {
       );
       s.grip = r.grip;
       gl.endFrameEXP();
+      // Keep a street image over the native surface until a frame has been
+      // submitted and Android has had a chance to composite the GL texture.
+      requestAnimationFrame(() => {
+        if (s.mounted && generation === s.generation) present(true);
+      });
       let lastArmor = -Infinity;
       let honk = 1.1;
       let prev = 0,
@@ -725,6 +732,7 @@ export default function GameScene(props: Props) {
       </View>
       <View style={{ flex: 1 }}>
         <View
+          collapsable={false}
           style={StyleSheet.absoluteFill}
           ref={surface}
           onLayout={({ nativeEvent: { layout } }) => {
@@ -738,6 +746,21 @@ export default function GameScene(props: Props) {
             onContextCreate={start}
             msaaSamples={2}
           />
+          {!presented && !error && (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Image
+                resizeMode="cover"
+                style={{ width: "100%", height: "100%" }}
+                source={
+                  props.level.seconds
+                    ? require("../../assets/ui/mode1.png")
+                    : props.level.blast
+                      ? require("../../assets/ui/mode2.png")
+                      : require("../../assets/ui/mode0.png")
+                }
+              />
+            </View>
+          )}
         </View>
         <View
           pointerEvents="box-none"
@@ -758,10 +781,17 @@ export default function GameScene(props: Props) {
             pointerEvents="none"
             style={[styles.notice, { maxWidth: "29%" }]}
           >
-            <Text numberOfLines={1} style={type(12, brass)}>
-              {props.custom?.name ?? crew[props.hero].name} · {props.coins}{" "}
-              coins
-            </Text>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+            >
+              <Wallet small />
+              <Text
+                numberOfLines={1}
+                style={[type(12, brass), { flexShrink: 1 }]}
+              >
+                {props.custom?.name ?? crew[props.hero].name}
+              </Text>
+            </View>
             <Pop key={points}>
               <Text style={type(12)}>
                 {compact ? g.shots + " balls · " : ""}

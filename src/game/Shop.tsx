@@ -1,3 +1,4 @@
+import { Wallet } from "./Wallet";
 import React, { useState } from "react";
 import { View, ScrollView, Text, useWindowDimensions } from "react-native";
 import { letter, gold, blue, lilac, mint, button, ink } from "../ui";
@@ -77,17 +78,19 @@ export function Shop({
       <View style={{ ...line, justifyContent: "space-between" }}>
         {button("‹ Back", back, "white", 14)}
         <Text style={letter(width < 680 ? 18 : 26, "white")}>Street shop</Text>
-        <Text
-          style={{
-            ...letter(14, gold),
-            backgroundColor: ink,
-            padding: 12,
-            borderRadius: 21,
-          }}
-        >
-          {store.coins} coins • {keys} keys • ₦
-          {(funds * 1000).toLocaleString("en-US")}
-        </Text>
+        <View style={line}>
+          <Wallet small={width < 700} />
+          <Text
+            style={{
+              ...letter(width < 700 ? 12 : 14, gold),
+              backgroundColor: ink,
+              padding: 12,
+              borderRadius: 21,
+            }}
+          >
+            {keys} keys • ₦{(funds * 1000).toLocaleString("en-US")}
+          </Text>
+        </View>
       </View>
       <ScrollView
         contentContainerStyle={{
